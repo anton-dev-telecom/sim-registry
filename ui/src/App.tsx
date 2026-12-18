@@ -24,7 +24,6 @@ import {
   Columns3,
   Pin,
   ShieldCheck,
-  HardDrive,
   ArrowLeft,
   Undo2,
   Upload,
@@ -45,7 +44,6 @@ import {
   fields,
   modes,
   order,
-  sets,
   states,
   type Card,
   type CardsPage,
@@ -61,7 +59,7 @@ import {
   queryCards,
   saveCard,
 } from "./api/cards";
-import { addCatalogItem, deleteCatalogItem, getCatalog } from "./api/catalog";
+import { getCatalog } from "./api/catalog";
 import {
   applyImport,
   downloadReport,
@@ -71,7 +69,6 @@ import {
   undoImport,
 } from "./api/imports";
 import { deleteSession, getAdmin, saveRole, saveUser } from "./api/admin";
-import { createBackup, getSystem } from "./api/system";
 import {
   PAGES,
   pageTitle,
@@ -90,6 +87,8 @@ import { PasswordDialog } from "./auth/PasswordDialog";
 import { OtpDialog } from "./auth/OtpDialog";
 import { HomePage } from "./pages/HomePage";
 import { AuditPage } from "./pages/AuditPage";
+import { CatalogPage } from "./pages/CatalogPage";
+import { SystemPage } from "./pages/SystemPage";
 export function App() {
   return (
     <ToastProvider>
@@ -219,13 +218,13 @@ function AppContent() {
               ) : page === "import" ? (
                 <Import go={go} />
               ) : page === "catalog" ? (
-                <Catalog />
+                <CatalogPage />
               ) : page === "users" ? (
                 <Admin />
               ) : page === "audit" ? (
                 <AuditPage />
               ) : (
-                <System />
+                <SystemPage />
               )}
             </section>
           </main>
@@ -1231,75 +1230,6 @@ function Import({ go }: { go: Go }) {
     </>
   );
 }
-function Catalog() {
-  const { globalRight } = useAuth();
-  const { reportError } = useToast();
-  const [j, J] = state(4),
-    [val, V] = state(""),
-    [rev, R] = state(0),
-    d = useData(getCatalog, rev, reportError);
-  async function add() {
-    await addCatalogItem(val, j);
-    V("");
-    R(rev + 1);
-  }
-  async function remove(name: string) {
-    await deleteCatalogItem(name, j);
-    V("");
-    R(rev + 1);
-  }
-  return (
-    <>
-      <Title text="Справочники" />
-      <article>
-        <div className="line">
-          {sets.map((i) => (
-            <button
-              key={i}
-              className={j === i ? "on" : ""}
-              onClick={() => {
-                J(i);
-                V("");
-              }}
-            >
-              {fields[i]}
-            </button>
-          ))}
-        </div>
-        {globalRight("catalog") && (
-          <div className="line">
-            <input
-              className="grow"
-              placeholder="Новое значение"
-              value={val}
-              onChange={(e) => V(e.target.value)}
-            />
-            <Do primary task={add}>
-              <Plus />
-              Добавить
-            </Do>
-          </div>
-        )}
-        {(d?.[j] || []).map((r: D) => (
-          <div className="line setting" key={r.name}>
-            {r.name}
-            <span className="grow" />
-            {globalRight("catalog") && (
-              <Do
-                task={() =>
-                  confirm("Удалить из справочника?") && remove(r.name)
-                }
-              >
-                <X />
-              </Do>
-            )}
-          </div>
-        ))}
-        {!d?.[j].length && <Empty />}
-      </article>
-    </>
-  );
-}
 function Admin() {
   const { user } = useAuth();
   const { notify, reportError } = useToast();
@@ -1532,68 +1462,4 @@ function Admin() {
     </>
   );
 }
-function System() {
-  const { notify, reportError } = useToast();
-  const [rev, R] = state(0),
-    d = useData(getSystem, rev, reportError);
-  return (
-    <>
-      <Title text="Состояние системы">
-        <button onClick={() => R(rev + 1)}>
-          <RefreshCw />
-          Обновить
-        </button>
-      </Title>
-      {d && (
-        <>
-          <article>
-            <h2>PostgreSQL · {d.version}</h2>
-            <div className="stats">
-              {Object.entries({
-                "Объём базы": fmt(Math.ceil(d.size / 1048576)) + " МБ",
-                Соединений: d.pool,
-                "Время работы": d.uptime,
-                Запросов: d.requests,
-                "Ошибок HTTP": d.errors,
-              }).map(([k, v]) => (
-                <div key={k}>
-                  <small>{k}</small>
-                  <b>{String(v)}</b>
-                </div>
-              ))}
-            </div>
-          </article>
-          <article>
-            <div className="line">
-              <h2>Резервные копии</h2>
-              <span className="grow" />
-              <Do
-                primary
-                task={async () => {
-                  await createBackup();
-                  R(rev + 1);
-                  notify("Копия сохранена на сервере");
-                }}
-              >
-                <HardDrive />
-                Создать копию
-              </Do>
-            </div>
-            <p>Плановое копирование · {d.time} по времени сервера</p>
-            {d.copies
-              .slice()
-              .reverse()
-              .map((a: D) => (
-                <div className="setting line" key={a.name}>
-                  <HardDrive />
-                  {a.name}
-                  <span className="grow" />
-                  {(a.bytes / 1048576).toFixed(2)} МБ · {date(a.date)}
-                </div>
-              ))}
-          </article>
-        </>
-      )}
-    </>
-  );
-}
+
