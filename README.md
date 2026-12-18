@@ -81,6 +81,9 @@ make lint          # ESLint, go vet, sqlfluff, markdownlint
 make md-lint       # markdownlint
 make build         # интерфейс + сервер Linux
 make build-windows # интерфейс + сервер Windows
+make publish       # комплект для Linux и Windows в build/publish/
+make publish PLATFORM=linux   # только Linux
+make publish PLATFORM=windows # только Windows
 make clean         # удалить сборки
 ```
 

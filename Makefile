@@ -1,6 +1,7 @@
-.PHONY: all clean ui sql-lint md-lint lint test build build-windows
+.PHONY: all clean ui sql-lint md-lint lint test build build-windows publish
 SQLFLUFF ?= sqlfluff
 MDLINT ?= markdownlint-cli2
+PLATFORM ?= all
 
 all: build
 
@@ -33,3 +34,27 @@ build: ui
 build-windows: ui
 	mkdir -p build
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/SimRegister.exe .
+
+publish: ui
+	@set -e; \
+	case "$(PLATFORM)" in \
+	  all|linux|windows) ;; \
+	  *) echo "PLATFORM: all | linux | windows" >&2; exit 2 ;; \
+	esac; \
+	rm -rf build/publish; \
+	mkdir -p build/publish; \
+	case "$(PLATFORM)" in \
+	  all|linux) \
+	    mkdir -p build/publish/Linux; \
+	    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/publish/Linux/sim-register .; \
+	    cp deploy/Create.sql deploy/sim.conf.example deploy/sim-register.service build/publish/Linux/; \
+	    chmod 755 build/publish/Linux/sim-register ;; \
+	esac; \
+	case "$(PLATFORM)" in \
+	  all|windows) \
+	    mkdir -p build/publish/Windows; \
+	    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/publish/Windows/SimRegister.exe .; \
+	    cp deploy/Create.sql deploy/sim.conf.example deploy/register-service.ps1 build/publish/Windows/ ;; \
+	esac; \
+	cp README.md Template.xlsx build/publish/; \
+	cp -R docs licenses build/publish/
