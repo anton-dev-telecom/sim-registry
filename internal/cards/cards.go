@@ -192,6 +192,74 @@ func Write(ctx context.Context, tx *core.TxSession, list []Card, action, batch s
 	return nil
 }
 
+// writeCard записывает одну карточку в транзакции tx без временной таблицы.
+// Функция устанавливает действие аудита через Action, вставляет непустые
+// значения справочников через INSERT ... ON CONFLICT DO NOTHING (ICC — в
+// physical_sims), затем выполняет прямой INSERT для новой карточки (ID == 0)
+// или UPDATE с проверкой ID, версии, NOT removed и подразделения актора.
+// Возвращает 409 Problem при несовпадении числа затронутых строк и ошибки БД
+// через core.ToProblem.
+func writeCard(ctx context.Context, tx *core.TxSession, c Card, action string) error {
+	if err := Action(ctx, tx, action, ""); err != nil {
+		return core.ToProblem(err)
+	}
+	for _, i := range []int{4, 5, 6, 11, 12, 2} {
+		if c.V[i] == "" {
+			continue
+		}
+		table, col := directories[i], "name"
+		if i == 2 {
+			table, col = "physical_sims", "icc"
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s(%s) VALUES($1) ON CONFLICT DO NOTHING", table, col), c.V[i]); err != nil {
+			return core.ToProblem(err)
+		}
+	}
+	placeholders := make([]string, len(cols))
+	values := make([]string, len(cols))
+	args := make([]any, 0, len(cols)+3)
+	for j := range cols {
+		placeholders[j] = fmt.Sprintf("$%d", j+1)
+		values[j] = placeholders[j]
+		if j == 2 {
+			values[j] = "nullif(" + placeholders[j] + ",'')"
+		}
+		args = append(args, c.V[j])
+	}
+	if c.ID == 0 {
+		r, err := tx.ExecContext(ctx, "INSERT INTO phone_numbers("+strings.Join(cols, ",")+") VALUES("+strings.Join(values, ",")+")", args...)
+		if err != nil {
+			return core.ToProblem(err)
+		}
+		n, err := r.RowsAffected()
+		if err != nil {
+			return core.ToProblem(err)
+		}
+		if n != 1 {
+			return core.Problem{Code: 409, Msg: "Карточки изменились. Обновите список, изменения не сохранены."}
+		}
+		return nil
+	}
+	sets := make([]string, 0, len(cols)+1)
+	sets = append(sets, "version=n.version+1")
+	for j, col := range cols {
+		sets = append(sets, col+"="+values[j])
+	}
+	args = append(args, c.ID, c.Version, tx.Actor().Dept)
+	r, err := tx.ExecContext(ctx, `UPDATE phone_numbers n SET `+strings.Join(sets, ",")+` WHERE n.id=$14 AND n.version=$15 AND NOT n.removed AND ($16='' OR n.dept=$16)`, args...)
+	if err != nil {
+		return core.ToProblem(err)
+	}
+	n, err := r.RowsAffected()
+	if err != nil {
+		return core.ToProblem(err)
+	}
+	if n != 1 {
+		return core.Problem{Code: 409, Msg: "Карточка изменилась или недоступна. Обновите список."}
+	}
+	return nil
+}
+
 // existing loads the current values of c within tx, requiring a non-removed
 // row with matching version and the department scope of tx.Actor(). Returns a
 // 409 Problem when the card is missing or was concurrently modified.
@@ -249,7 +317,7 @@ func (Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) 
 			return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 		}
 		return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
-			return Write(ctx, tx, []Card{c}, "Добавление", "")
+			return writeCard(ctx, tx, c, "Добавление")
 		})
 	}
 	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
@@ -263,7 +331,7 @@ func (Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) 
 		if !Allowed(actor, c.V, &v) {
 			return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 		}
-		return Write(ctx, tx, []Card{c}, "Изменение", "")
+		return writeCard(ctx, tx, c, "Изменение")
 	})
 }
 

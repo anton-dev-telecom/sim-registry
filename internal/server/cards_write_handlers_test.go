@@ -426,15 +426,14 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 	oldRow := writeTestRow("Запад")
 	vals := pgTextArray(oldRow[:]...)
 
-	t.Run("create card sets actor and action and stages cleaned row", func(t *testing.T) {
+	t.Run("create card sets actor and action and inserts directories without temp table", func(t *testing.T) {
 		sessionRow := [][]driver.Value{{"operator", "Оператор", "Запад", "{create}", false}}
 		cfg := &stubDBConfig{
 			queryRowsByMatch: map[string][][]driver.Value{
 				"UPDATE sessions SET seen=now()": sessionRow,
 			},
 			execRowsByMatch: map[string]int64{
-				"UPDATE phone_numbers n SET version": 0,
-				"INSERT INTO phone_numbers(":         1,
+				"INSERT INTO phone_numbers(": 1,
 			},
 		}
 		useStubDB(t, cfg)
@@ -451,9 +450,12 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
 			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
 		}
-		var actorSet, actionSet, staged, updated bool
+		var actorSet, actionSet, inserted bool
+		directories := map[string]string{}
 		for _, ex := range cfg.recordedExecs() {
 			switch {
+			case strings.Contains(ex.query, "CREATE TEMP TABLE pending"):
+				t.Fatalf("save must not create temp table: %q", ex.query)
 			case strings.Contains(ex.query, "set_config('app.actor'"):
 				actorSet = true
 				if len(ex.args) != 2 || ex.args[0] != "operator" || ex.args[1] != "203.0.113.11" {
@@ -464,24 +466,40 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 				if len(ex.args) != 2 || ex.args[0] != "Добавление" || ex.args[1] != "" {
 					t.Fatalf("action set_config args = %v", ex.args)
 				}
-			case strings.Contains(ex.query, "CREATE TEMP TABLE pending"):
-				staged = true
+			case strings.HasPrefix(ex.query, "INSERT INTO ") && strings.Contains(ex.query, "ON CONFLICT DO NOTHING"):
 				if len(ex.args) != 1 {
-					t.Fatalf("temp table args = %v", ex.args)
+					t.Fatalf("directory insert args = %v", ex.args)
 				}
-				payload, ok := ex.args[0].(string)
-				if !ok || !strings.Contains(payload, `"Связь"`) || !strings.Contains(payload, `"Активна"`) {
-					t.Fatalf("staged payload = %#v", ex.args[0])
+				table := strings.Fields(ex.query)[2]
+				directories[table] = ex.args[0].(string)
+			case strings.Contains(ex.query, "INSERT INTO phone_numbers("):
+				inserted = true
+				if strings.Contains(ex.query, "pending") || !strings.Contains(ex.query, "nullif($3,'')") {
+					t.Fatalf("unexpected insert query: %q", ex.query)
 				}
-			case strings.Contains(ex.query, "UPDATE phone_numbers n SET version"):
-				updated = true
-				if len(ex.args) != 1 || ex.args[0] != "Запад" {
-					t.Fatalf("update args = %v", ex.args)
+				if len(ex.args) != len(cards.Row{}) {
+					t.Fatalf("insert args = %v", ex.args)
+				}
+				if ex.args[0] != "Связь" || ex.args[2] != "89000000000000111111" || ex.args[10] != "Активна" || ex.args[11] != "Запад" {
+					t.Fatalf("insert args = %v", ex.args)
 				}
 			}
 		}
-		if !actorSet || !actionSet || !staged || !updated {
-			t.Fatalf("execs missing calls: actor=%t action=%t staged=%t updated=%t", actorSet, actionSet, staged, updated)
+		wantDirectories := map[string]string{
+			"operators(name)":    "МТС",
+			"tariffs(name)":      "Модем",
+			"locations(name)":    "Офис",
+			"departments(name)":  "Запад",
+			"devices(name)":      "Трекер",
+			"physical_sims(icc)": "89000000000000111111",
+		}
+		if !actorSet || !actionSet || !inserted {
+			t.Fatalf("execs missing calls: actor=%t action=%t inserted=%t", actorSet, actionSet, inserted)
+		}
+		for table, want := range wantDirectories {
+			if got := directories[table]; got != want {
+				t.Fatalf("directory %s = %q, want %q (all=%v)", table, got, want, directories)
+			}
 		}
 	})
 
@@ -526,8 +544,7 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 				"UPDATE sessions SET seen=now()": {{"operator", "Оператор", "Запад", "{create}", false}},
 			},
 			execRowsByMatch: map[string]int64{
-				"UPDATE phone_numbers n SET version": 0,
-				"INSERT INTO phone_numbers(":         0,
+				"INSERT INTO phone_numbers(": 0,
 			},
 		}
 		useStubDB(t, cfg)
@@ -536,6 +553,11 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 		assertPlainError(t, rec, http.StatusConflict, "Карточки изменились. Обновите список, изменения не сохранены.\n")
 		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
 			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		for _, ex := range cfg.recordedExecs() {
+			if strings.Contains(ex.query, "CREATE TEMP TABLE pending") {
+				t.Fatalf("create conflict must not create temp table: %q", ex.query)
+			}
 		}
 	})
 
@@ -547,12 +569,12 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 			},
 			execRowsByMatch: map[string]int64{
 				"UPDATE phone_numbers n SET version": 1,
-				"INSERT INTO phone_numbers(":         0,
 			},
 		}
 		useStubDB(t, cfg)
 		newRow := oldRow
 		newRow[0] = "Изменено"
+		newRow[2] = ""
 		rec := httptest.NewRecorder()
 		Handler(testAssets()).ServeHTTP(rec, newAuthTestRequest(http.MethodPut, "/api/cards", cardRequestBody(t, 7, 3, newRow), "tok"))
 		if rec.Code != http.StatusOK || rec.Body.String() != "{}\n" {
@@ -561,7 +583,8 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
 			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
 		}
-		var checkedVersion, actionSet bool
+		var checkedVersion, actionSet, updated bool
+		directories := map[string]string{}
 		for _, q := range cfg.recordedQueries() {
 			if strings.Contains(q.query, "SELECT vals FROM phone_numbers WHERE id=$1") {
 				checkedVersion = true
@@ -571,15 +594,62 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 			}
 		}
 		for _, ex := range cfg.recordedExecs() {
-			if strings.Contains(ex.query, "set_config('app.action'") {
+			switch {
+			case strings.Contains(ex.query, "CREATE TEMP TABLE pending"):
+				t.Fatalf("update save must not create temp table: %q", ex.query)
+			case strings.Contains(ex.query, "set_config('app.action'"):
 				actionSet = true
 				if len(ex.args) != 2 || ex.args[0] != "Изменение" || ex.args[1] != "" {
 					t.Fatalf("action set_config args = %v", ex.args)
 				}
+			case strings.HasPrefix(ex.query, "INSERT INTO ") && strings.Contains(ex.query, "ON CONFLICT DO NOTHING"):
+				if len(ex.args) != 1 {
+					t.Fatalf("directory insert args = %v", ex.args)
+				}
+				table := strings.Fields(ex.query)[2]
+				directories[table] = ex.args[0].(string)
+			case strings.Contains(ex.query, "UPDATE phone_numbers n SET version"):
+				updated = true
+				if !strings.Contains(ex.query, "NOT n.removed") || !strings.Contains(ex.query, "n.dept=$16") || !strings.Contains(ex.query, "nullif($3,'')") {
+					t.Fatalf("unexpected update query: %q", ex.query)
+				}
+				if len(ex.args) != 16 || ex.args[0] != "Изменено" || ex.args[13] != int64(7) || ex.args[14] != int64(3) || ex.args[15] != "Запад" {
+					t.Fatalf("update args = %v", ex.args)
+				}
 			}
 		}
-		if !checkedVersion || !actionSet {
-			t.Fatalf("missing calls: version=%t action=%t", checkedVersion, actionSet)
+		if !checkedVersion || !actionSet || !updated {
+			t.Fatalf("missing calls: version=%t action=%t updated=%t", checkedVersion, actionSet, updated)
+		}
+		if got := directories["operators(name)"]; got != "МТС" {
+			t.Fatalf("operators directory = %q, want МТС (all=%v)", got, directories)
+		}
+		if _, ok := directories["physical_sims(icc)"]; ok {
+			t.Fatalf("empty ICC must not insert physical_sims: %v", directories)
+		}
+	})
+
+	t.Run("update row count conflict rolls back with 409", func(t *testing.T) {
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()":             {{"operator", "Оператор", "Запад", "{edit,icc,archive}", false}},
+				"SELECT vals FROM phone_numbers WHERE id=$1": {{vals}},
+			},
+			execRowsByMatch: map[string]int64{
+				"UPDATE phone_numbers n SET version": 0,
+			},
+		}
+		useStubDB(t, cfg)
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, newAuthTestRequest(http.MethodPut, "/api/cards", cardRequestBody(t, 7, 3, oldRow), "tok"))
+		assertPlainError(t, rec, http.StatusConflict, "Карточка изменилась или недоступна. Обновите список.\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		for _, ex := range cfg.recordedExecs() {
+			if strings.Contains(ex.query, "CREATE TEMP TABLE pending") {
+				t.Fatalf("update conflict must not create temp table: %q", ex.query)
+			}
 		}
 	})
 
