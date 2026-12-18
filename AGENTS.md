@@ -22,7 +22,7 @@
 - `tests/*.py` are not unit tests and are not safe against real data: they mutate a freshly initialized database.
 - Prerequisites: Python 3 with `httpx` and `openpyxl`; a disposable server initialized with `init`, where `TEST_PASSWORD` is the admin password and `TEST_URL` is its origin without a trailing slash.
 - Run `python tests/smoke.py` first, then `python tests/access.py` against the same fresh instance. `tests/bench.py` requires a separate empty database whose name starts with `bench`, plus working `psql`/`pg_dump` and the same `TEST_*` variables.
-- `internal/cards/cards_test.go` only covers pure helpers `validate` and `ImportIPv4`; there is no Go HTTP test harness.
+- Every `internal/` package has DB-free unit tests: card validation/ImportIPv4, config parsing, core request helpers, auth password/OTP/throttle, backup locking/failure, import permission gates, and server static/security routing. There is no Go HTTP+DB integration harness.
 
 ## Runtime and config gotchas
 - On startup the process `chdir`s to the executable's directory and reads `sim.conf` there (or the path in `SIM_CONFIG`). Format is `KEY=VALUE` lines, no quotes; existing environment variables win over the file.
