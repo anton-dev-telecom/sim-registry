@@ -1,7 +1,9 @@
+import type { PageId } from "../components/layout/navigation";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type D = Record<string, any>;
 
-export type Go = (page: number, filter?: D | null) => void;
+export type Go = (page: PageId, filter?: D | null) => void;
 
 export type LoginResponse = { challenge?: boolean };
 

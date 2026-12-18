@@ -8,12 +8,9 @@ import React, {
 } from "react";
 import {
   CardSim,
-  LayoutDashboard,
   Table2,
   FileSpreadsheet,
-  Library,
   History,
-  Server,
   LogOut,
   Sun,
   Moon,
@@ -40,7 +37,6 @@ import {
   PauseCircle,
   Archive,
   Boxes,
-  Users,
   KeyRound,
   CloudUpload,
   FileCheck2,
@@ -87,24 +83,11 @@ import { deleteSession, getAdmin, saveRole, saveUser } from "./api/admin";
 import { listAudit } from "./api/audit";
 import { createBackup, getSystem } from "./api/system";
 import { getSummary } from "./api/dashboard";
-const pages = [
-  "Обзор",
-  "Реестр SIM-карт",
-  "Импорт Excel",
-  "Справочники",
-  "Пользователи",
-  "Журнал действий",
-  "Система",
-];
-const icons = [
-  LayoutDashboard,
-  Table2,
-  FileSpreadsheet,
-  Library,
-  Users,
-  History,
-  Server,
-];
+import {
+  PAGES,
+  pageTitle,
+  type PageId,
+} from "./components/layout/navigation";
 const fmt = (n: number) => n.toLocaleString("ru-RU");
 const date = (v: string) =>
   new Date(v).toLocaleString("ru-RU", {
@@ -333,7 +316,7 @@ function AuthRoot() {
 function AppContent() {
   const { status, user, refresh, logout, can, globalRight } = useAuth();
   const { reportError } = useToast();
-  const [page, P] = state(0),
+  const [page, P] = state<PageId>("home"),
     [filter, F] = state<D | null>(null),
     [night, N] = state(localStorage.theme === "dark"),
     [mobile, B] = state(false),
@@ -343,7 +326,7 @@ function AppContent() {
     if (status === "anonymous") {
       // Clear the previous session view after logout or 401.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      P(0);
+      P("home");
       F(null);
       O(false);
       W(false);
@@ -353,20 +336,12 @@ function AppContent() {
     document.documentElement.dataset.theme = night ? "dark" : "light";
     localStorage.theme = night ? "dark" : "light";
   }, [night]);
-  function go(i: number, f?: D | null) {
+  function go(id: PageId, f?: D | null) {
     F(f ?? null);
-    P(i);
+    P(id);
     B(false);
   }
-  const visible = [
-    true,
-    true,
-    can("import"),
-    true,
-    globalRight("users"),
-    can("audit"),
-    globalRight("backup"),
-  ];
+  const access = { can, globalRight };
   return (
     <>
       {status === "loading" ? (
@@ -378,21 +353,23 @@ function AppContent() {
           <aside>
             <Brand />
             <div className="group">Рабочая область</div>
-            {pages.map((t, i) => {
-              const Icon = icons[i];
+            {PAGES.map((item, i) => {
+              if (!item.visible(access)) return null;
+              const Icon = item.icon;
+              const groupStart =
+                item.group !== "Рабочая область" &&
+                PAGES.findIndex((p) => p.group === item.group) === i;
               return (
-                visible[i] && (
-                  <React.Fragment key={t}>
-                    {i === 4 && <div className="group">Управление</div>}
-                    <button
-                      className={i === page ? "active" : ""}
-                      onClick={() => go(i)}
-                    >
-                      <Icon />
-                      {t}
-                    </button>
-                  </React.Fragment>
-                )
+                <React.Fragment key={item.title}>
+                  {groupStart && <div className="group">{item.group}</div>}
+                  <button
+                    className={item.id === page ? "active" : ""}
+                    onClick={() => go(item.id)}
+                  >
+                    <Icon />
+                    {item.title}
+                  </button>
+                </React.Fragment>
               );
             })}
             <div className="profile">
@@ -428,7 +405,7 @@ function AppContent() {
               </button>
               <small>Управление связью</small>
               <ChevronRight />
-              <strong>{pages[page]}</strong>
+              <strong>{pageTitle(page)}</strong>
               <span className="grow" />
               <span className="scope">
                 <Boxes />
@@ -443,17 +420,17 @@ function AppContent() {
               </button>
             </div>
             <section key={page}>
-              {page === 0 ? (
+              {page === "home" ? (
                 <Home go={go} />
-              ) : page === 1 ? (
+              ) : page === "registry" ? (
                 <Registry initial={filter} go={go} />
-              ) : page === 2 ? (
+              ) : page === "import" ? (
                 <Import go={go} />
-              ) : page === 3 ? (
+              ) : page === "catalog" ? (
                 <Catalog />
-              ) : page === 4 ? (
+              ) : page === "users" ? (
                 <Admin />
-              ) : page === 5 ? (
+              ) : page === "audit" ? (
                 <Audit />
               ) : (
                 <System />
@@ -500,7 +477,7 @@ function Home({ go }: { go: Go }) {
           <RefreshCw />
           Обновить
         </button>
-        <button className="primary" onClick={() => go(1)}>
+        <button className="primary" onClick={() => go("registry")}>
           Открыть реестр <ChevronRight />
         </button>
       </Title>
@@ -509,7 +486,10 @@ function Home({ go }: { go: Go }) {
           <button
             key={i}
             onClick={() =>
-              go(1, i ? { col: 10, op: "eq", value: states[i - 1] } : null)
+              go(
+                "registry",
+                i ? { col: 10, op: "eq", value: states[i - 1] } : null,
+              )
             }
           >
             <span>
@@ -572,7 +552,7 @@ function Home({ go }: { go: Go }) {
                       key={i}
                       className="bar"
                       onClick={() =>
-                        go(1, {
+                        go("registry", {
                           col: k ? 5 : 4,
                           op: r.label ? "eq" : "empty",
                           value: r.label,
@@ -604,7 +584,7 @@ function Home({ go }: { go: Go }) {
           <div className="line">
             <h2>Последние действия</h2>
             <span className="grow" />
-            <button className="flat" onClick={() => go(5)}>
+            <button className="flat" onClick={() => go("audit")}>
               Весь журнал <ChevronRight />
             </button>
           </div>
@@ -1099,7 +1079,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
     <>
       <Title text="Реестр SIM-карт">
         {can("import") && (
-          <button onClick={() => go(2)}>
+          <button onClick={() => go("import")}>
             <Upload />
             Импорт
           </button>
@@ -1458,7 +1438,7 @@ function Import({ go }: { go: Go }) {
   return (
     <>
       <Title text="Импорт Excel">
-        <button onClick={() => go(1)}>
+        <button onClick={() => go("registry")}>
           <Table2 />
           Реестр
         </button>
