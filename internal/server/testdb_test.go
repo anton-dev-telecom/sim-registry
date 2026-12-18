@@ -42,6 +42,8 @@ type stubDBConfig struct {
 	execRowsByMatch  map[string]int64
 	execErrByMatch   map[string]error
 	beginErr         error
+	previewRows      map[string]string
+	txPreviewBackup  map[string]string
 	mu               sync.Mutex
 	queries          []stubCall
 	execs            []stubCall
@@ -75,6 +77,66 @@ func (c *stubDBConfig) recordedExecs() []stubCall {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]stubCall(nil), c.execs...)
+}
+
+// applyPreviewExec обновляет тестовую модель таблицы previews при успешном
+// DELETE или INSERT, чтобы проверять сохранение прежнего предпросмотра.
+func (c *stubDBConfig) applyPreviewExec(query string, args []driver.NamedValue) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.previewRows == nil {
+		return
+	}
+	switch {
+	case strings.HasPrefix(query, "DELETE FROM previews"):
+		if len(args) > 0 {
+			if owner, ok := args[0].Value.(string); ok {
+				delete(c.previewRows, owner)
+			}
+		}
+	case strings.HasPrefix(query, "INSERT INTO previews"):
+		if len(args) >= 3 {
+			owner, okOwner := args[1].Value.(string)
+			payload, okPayload := args[2].Value.(string)
+			if okOwner && okPayload {
+				c.previewRows[owner] = payload
+			}
+		}
+	}
+}
+
+// beginPreviewTx сохраняет копию тестовой таблицы previews для возможного отката.
+func (c *stubDBConfig) beginPreviewTx() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.previewRows == nil {
+		return
+	}
+	c.txPreviewBackup = make(map[string]string, len(c.previewRows))
+	for owner, payload := range c.previewRows {
+		c.txPreviewBackup[owner] = payload
+	}
+}
+
+// finishPreviewTx восстанавливает тестовую таблицу previews при откате.
+func (c *stubDBConfig) finishPreviewTx(restore bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.previewRows == nil {
+		return
+	}
+	if restore && c.txPreviewBackup != nil {
+		c.previewRows = c.txPreviewBackup
+	}
+	c.txPreviewBackup = nil
+}
+
+// previewPayload возвращает сохранённый тестовый предпросмотр владельца owner.
+func (c *stubDBConfig) previewPayload(owner string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	payload, ok := c.previewRows[owner]
+	return payload, ok
 }
 
 var (
@@ -114,6 +176,7 @@ func (c *stubConn) Begin() (driver.Tx, error) {
 	if c.cfg.beginErr != nil {
 		return nil, c.cfg.beginErr
 	}
+	c.cfg.beginPreviewTx()
 	return &stubTx{cfg: c.cfg}, nil
 }
 
@@ -153,6 +216,7 @@ func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.Na
 	if c.cfg.execErr != nil {
 		return nil, c.cfg.execErr
 	}
+	c.cfg.applyPreviewExec(query, args)
 	for match, n := range c.cfg.execRowsByMatch {
 		if strings.Contains(query, match) {
 			return driver.RowsAffected(n), nil
@@ -188,15 +252,17 @@ type stubTx struct {
 	cfg *stubDBConfig
 }
 
-// Commit увеличивает счётчик фиксаций транзакции.
+// Commit увеличивает счётчик фиксаций транзакции и фиксирует модель previews.
 func (tx *stubTx) Commit() error {
 	tx.cfg.commits.Add(1)
+	tx.cfg.finishPreviewTx(false)
 	return nil
 }
 
-// Rollback увеличивает счётчик откатов транзакции.
+// Rollback увеличивает счётчик откатов транзакции и восстанавливает модель previews.
 func (tx *stubTx) Rollback() error {
 	tx.cfg.rollbacks.Add(1)
+	tx.cfg.finishPreviewTx(true)
 	return nil
 }
 

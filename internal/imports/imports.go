@@ -328,18 +328,20 @@ func (Service) Preview(ctx context.Context, actor core.Actor, token string, in P
 		c.V = a
 		p.Changes = append(p.Changes, c)
 	}
-	if _, err := core.DB.ExecContext(ctx, "DELETE FROM previews WHERE created<now()-interval '30 min' OR owner_hash=$1", token); err != nil {
-		return PreviewResult{}, core.ToProblem(err)
-	}
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return PreviewResult{}, core.ToProblem(err)
 	}
-	if _, err := core.DB.ExecContext(ctx, "INSERT INTO previews(id,owner_hash,payload) VALUES($1,$2,$3)", p.ID, token, string(payload)); err != nil {
-		return PreviewResult{}, core.ToProblem(err)
-	}
-	if err := core.WriteAudit(ctx, core.DB, actor, "Проверка импорта", p.File); err != nil {
-		return PreviewResult{}, core.ToProblem(err)
+	if err := core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM previews WHERE created<now()-interval '30 min' OR owner_hash=$1", token); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO previews(id,owner_hash,payload) VALUES($1,$2,$3)", p.ID, token, string(payload)); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, "Проверка импорта", p.File)
+	}); err != nil {
+		return PreviewResult{}, err
 	}
 	return PreviewResult{
 		ID:         p.ID,

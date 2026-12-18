@@ -413,6 +413,77 @@ func TestImportsPreviewHandler(t *testing.T) {
 	})
 }
 
+// TestImportsServicePreviewTransaction проверяет реальный imports.Service.Preview:
+// удаление старых предпросмотров, вставка нового и аудит идут одной транзакцией,
+// а ошибка аудита откатывает замену и сохраняет прежний предпросмотр.
+func TestImportsServicePreviewTransaction(t *testing.T) {
+	actor := core.Actor{Login: "operator", Dept: "Запад", Rights: []string{"import", "create"}}
+	owner := auth.HashToken("preview-session")
+	oldPayload := `{"ID":"old-preview","File":"old.xlsx"}`
+	mapping := `[0,1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]`
+	data := makePreviewXLSX(t, [][]string{{"Назначение", "№ телефона"}, {"Связь", "9011111111"}})
+	makeRequest := func() *http.Request {
+		req := newPreviewMultipartRequest(t, http.MethodPost, "/api/preview",
+			map[string]string{"mode": "add", "mapping": mapping}, "list.xlsx", data)
+		req.RemoteAddr = "203.0.113.9:1234"
+		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "preview-session"})
+		return req
+	}
+
+	t.Run("delete insert and audit commit in one transaction", func(t *testing.T) {
+		cfg := &stubDBConfig{previewRows: map[string]string{owner: oldPayload}}
+		useStubDB(t, cfg)
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Preview, makeRequest())
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		var res importPreviewResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if res.ID == "" || res.Added != 1 {
+			t.Fatalf("preview response = %#v", res)
+		}
+		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
+			t.Fatalf("commits=%d rollbacks=%d, want 1 and 0", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		execs := cfg.recordedExecs()
+		assertExecQuery(t, execs, "DELETE FROM previews")
+		assertExecQuery(t, execs, "INSERT INTO previews")
+		assertAuditAction(t, execs, "Проверка импорта", "operator")
+		payload, ok := cfg.previewPayload(owner)
+		if !ok || payload == oldPayload || !strings.Contains(payload, res.ID) {
+			t.Fatalf("preview payload = %q (ok=%v), want new preview %q", payload, ok, res.ID)
+		}
+	})
+
+	t.Run("audit error rolls back and keeps previous preview", func(t *testing.T) {
+		silenceLogs(t)
+		cfg := &stubDBConfig{
+			previewRows: map[string]string{owner: oldPayload},
+			execErrByMatch: map[string]error{
+				"INSERT INTO audit_log": &fakeSQLError{state: "08006"},
+			},
+		}
+		useStubDB(t, cfg)
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Preview, makeRequest())
+
+		assertPlainError(t, rec, http.StatusInternalServerError, core.ErrMsgInternal+"\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d, want 0 and 1", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		execs := cfg.recordedExecs()
+		assertExecQuery(t, execs, "DELETE FROM previews")
+		assertExecQuery(t, execs, "INSERT INTO previews")
+		assertExecQuery(t, execs, "INSERT INTO audit_log")
+		payload, ok := cfg.previewPayload(owner)
+		if !ok || payload != oldPayload {
+			t.Fatalf("preview payload = %q (ok=%v), want previous %q", payload, ok, oldPayload)
+		}
+	})
+}
+
 // TestImportsApplyHandler проверяет POST /api/apply: регистронезависимый
 // разбор id, передачу токена/актора, ответ {} и ошибки JSON, прав и сервиса.
 func TestImportsApplyHandler(t *testing.T) {

@@ -410,6 +410,65 @@ func TestAuthServiceAccountFlows(t *testing.T) {
 	})
 }
 
+// TestAuthServiceLogoutFlow проверяет реальный auth.Service.Logout через
+// HTTP-стек: удаление сеанса и аудит фиксируются одной транзакцией, а ошибка
+// аудита откатывает удаление сеанса.
+func TestAuthServiceLogoutFlow(t *testing.T) {
+	sessionRow := [][]driver.Value{{"admin", "Администратор", "", "{*}", false}}
+	token := auth.HashToken("session-raw")
+
+	t.Run("logout deletes session and audits in one transaction", func(t *testing.T) {
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()": sessionRow,
+			},
+		}
+		useStubDB(t, cfg)
+		req := newAuthTestRequest(http.MethodPost, "/api/logout", "", "session-raw")
+		req.RemoteAddr = "203.0.113.9:1234"
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK || rec.Body.String() != "{}\n" {
+			t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
+			t.Fatalf("commits=%d rollbacks=%d, want 1 and 0", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		execs := cfg.recordedExecs()
+		del := assertExecQuery(t, execs, "DELETE FROM sessions WHERE token=$1")
+		if len(del.args) != 1 || del.args[0] != token {
+			t.Fatalf("delete args = %v, want [%s]", del.args, token)
+		}
+		assertAuditAction(t, execs, "Выход", "admin")
+	})
+
+	t.Run("audit error rolls back logout", func(t *testing.T) {
+		silenceLogs(t)
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()": sessionRow,
+			},
+			execErrByMatch: map[string]error{
+				"INSERT INTO audit_log": &fakeSQLError{state: "08006"},
+			},
+		}
+		useStubDB(t, cfg)
+		req := newAuthTestRequest(http.MethodPost, "/api/logout", "", "session-raw")
+		req.RemoteAddr = "203.0.113.9:1234"
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, req)
+
+		assertPlainError(t, rec, http.StatusInternalServerError, core.ErrMsgInternal+"\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d, want 0 and 1", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		execs := cfg.recordedExecs()
+		assertExecQuery(t, execs, "DELETE FROM sessions WHERE token=$1")
+		assertExecQuery(t, execs, "INSERT INTO audit_log")
+	})
+}
+
 // stubPGError — тестовая ошибка PostgreSQL с кодом SQLSTATE для проверки маппинга.
 type stubPGError struct {
 	code string
@@ -427,6 +486,18 @@ func passwordForTest(t *testing.T, pass string) string {
 	t.Helper()
 	const salt = "testsalt"
 	return "a2$" + salt + "$" + base64.RawStdEncoding.EncodeToString(argon2.IDKey([]byte(pass), []byte(salt), 3, 64*1024, 2, 32))
+}
+
+// assertExecQuery проверяет наличие ExecContext-запроса с указанным фрагментом.
+func assertExecQuery(t *testing.T, execs []stubCall, fragment string) stubCall {
+	t.Helper()
+	for _, call := range execs {
+		if strings.Contains(call.query, fragment) {
+			return call
+		}
+	}
+	t.Fatalf("query %q not found in execs: %+v", fragment, execs)
+	return stubCall{}
 }
 
 // assertAuditAction проверяет наличие INSERT в audit_log с указанным действием и актором.

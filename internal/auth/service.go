@@ -223,12 +223,15 @@ func rejectLogin(ctx context.Context, actor core.Actor) error {
 	return core.Problem{Code: 401, Msg: "Проверьте логин, пароль и одноразовый код"}
 }
 
-// Logout удаляет сеанс по SHA-256 хешу токена token и записывает событие «Выход» в аудит.
+// Logout удаляет сеанс по SHA-256 хешу токена token и записывает событие
+// «Выход» в аудит в одной транзакции core.InTx.
 func (Service) Logout(ctx context.Context, actor core.Actor, token string) error {
-	if _, err := core.DB.ExecContext(ctx, "DELETE FROM sessions WHERE token=$1", token); err != nil {
-		return core.ToProblem(err)
-	}
-	return core.FromError(core.WriteAudit(ctx, core.DB, actor, "Выход", ""))
+	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token=$1", token); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, "Выход", "")
+	})
 }
 
 // ChangePassword меняет локальный пароль текущего пользователя после проверки
