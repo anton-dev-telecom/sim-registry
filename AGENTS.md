@@ -27,10 +27,10 @@
 ## Runtime and config gotchas
 - On startup the process `chdir`s to the executable's directory and reads `sim.conf` there (or the path in `SIM_CONFIG`). Format is `KEY=VALUE` lines, no quotes; existing environment variables win over the file.
 - CLI subcommands: `init`, `migrate`, `from-v2`, `backup`, `audit-restore`. `init` runs migrations then bootstrap; it needs `INIT_PASSWORD` and creates `admin` only when `staff` is empty.
-- Server refuses to start unless an enabled `Администратор` exists (run `init` first). Default `LISTEN=127.0.0.1:38764`. Non-loopback listen requires `TLS_CERT`/`TLS_KEY`, or `PUBLIC_URL=https://...` with `TRUST_PROXY=1` behind a proxy.
+- Server refuses to start unless an enabled `Администратор` exists (run `init` first). It serves HTTP only (no TLS). Default `LISTEN=127.0.0.1:38764`; behind a reverse proxy set `PUBLIC_URL` to the external HTTP origin and `TRUST_PROXY=1` when the proxy is on another host.
 - DB config comes from `PG*` env vars (`server.Connect()` plus `lib/pq`). Defaults include `DB_POOL=20`, `PASS_MIN=12`, `BACKUP_DIR=backups`, `BACKUP_TIME=02:00`.
 - Migrations are embedded goose SQL files in `migrations/NNN_*.sql`; add new numbered migrations rather than editing released ones.
-- `deploy/compose.yaml` runs the prebuilt `deploy/sim-register` inside the `postgres:14.25-alpine` image (no app Dockerfile), with Caddy as TLS proxy. Never commit `.env` or `sim.conf`.
+- `deploy/` contains native deployment templates (`sim-register.service`, `register-service.ps1`), `Create.sql` and `sim.conf.example`; Prometheus/Grafana examples live in `docs/monitoring/`. Never commit `sim.conf`.
 
 ## API and domain conventions
 - User-facing strings (UI, API errors, audit actions, Excel headers, statuses, roles) are Russian; preserve wording when editing existing flows.

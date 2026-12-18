@@ -196,7 +196,7 @@ func Login(q *core.Req) {
 	q.Audit("Вход", "")
 	q.Commit()
 	throttle(k, true)
-	http.SetCookie(q.W, &http.Cookie{Name: "sim3", Value: token, Path: "/", HttpOnly: true, Secure: q.R.TLS != nil || strings.HasPrefix(os.Getenv("PUBLIC_URL"), "https://"), SameSite: http.SameSiteStrictMode})
+	http.SetCookie(q.W, &http.Cookie{Name: "sim3", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	q.Send(core.M{"success": true})
 }
 

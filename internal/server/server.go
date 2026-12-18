@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -120,11 +119,8 @@ func handle(assets fs.FS, w http.ResponseWriter, r *http.Request) {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	q.IP = host
 	origin := "http://" + r.Host
-	if r.TLS != nil {
-		origin = "https://" + r.Host
-	}
 	if config.Env("PUBLIC_URL", "") != "" {
-		origin = strings.TrimSuffix(os.Getenv("PUBLIC_URL"), ":443")
+		origin = strings.TrimSuffix(os.Getenv("PUBLIC_URL"), ":80")
 		if net.ParseIP(host).IsLoopback() || os.Getenv("TRUST_PROXY") == "1" {
 			if v := net.ParseIP(r.Header.Get("X-Real-IP")); v != nil {
 				q.IP = v.String()
@@ -202,14 +198,7 @@ func Serve(ctx context.Context, assets fs.FS) error {
 		core.Fail("Сначала выполните init")
 	}
 	addr := config.Env("LISTEN", "127.0.0.1:38764")
-	host, _, e := net.SplitHostPort(addr)
-	core.Check(e)
-	cert := os.Getenv("TLS_CERT")
-	trustedHTTPSProxy := strings.HasPrefix(os.Getenv("PUBLIC_URL"), "https://") && os.Getenv("TRUST_PROXY") == "1"
-	if cert == "" && !net.ParseIP(host).IsLoopback() && !trustedHTTPSProxy {
-		core.Fail("Настройте TLS для доступа из сети")
-	}
-	srv := http.Server{Addr: addr, Handler: Handler(assets), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	srv := http.Server{Addr: addr, Handler: Handler(assets), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second}
 	go backups.Schedule(ctx)
 	stopped := make(chan struct{})
 	go func() {
@@ -220,11 +209,7 @@ func Serve(ctx context.Context, assets fs.FS) error {
 		_ = srv.Shutdown(c)
 	}()
 	log.Println("SIM Register 3.0", addr)
-	if cert != "" {
-		e = srv.ListenAndServeTLS(cert, os.Getenv("TLS_KEY"))
-	} else {
-		e = srv.ListenAndServe()
-	}
+	e := srv.ListenAndServe()
 	if errors.Is(e, http.ErrServerClosed) {
 		<-stopped
 		return nil
