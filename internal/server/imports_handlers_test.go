@@ -880,7 +880,7 @@ func TestImportsRoutesWithStubService(t *testing.T) {
 			return []imports.Batch{}, nil
 		},
 	}
-	h := httpapi.Chain(newMux(testAssets(), apiRoutesWithServices(nil, nil, svc)),
+	h := httpapi.Chain(newMux(testAssets(), apiRoutesWithServices(nil, nil, svc, nil)),
 		httpapi.SecurityHeaders,
 		httpapi.RecoverPanicsWith(httpapi.WithErrorMapper(core.MapError)),
 	)

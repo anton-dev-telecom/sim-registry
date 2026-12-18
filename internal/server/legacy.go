@@ -15,8 +15,9 @@ import (
 // Адаптер не выполняет аутентификацию: для защищённых маршрутов актора в контекст
 // заранее сохраняет middleware requireAuth.
 //
-// Временный адаптер миграции: после перевода imports остался только для
-// backups и удаляется на шаге 9 плана net-api-refactor.
+// Временный адаптер миграции: после перевода всех доменных маршрутов на новые
+// обработчики больше не используется таблицей маршрутов и удаляется на шаге 10
+// плана net-api-refactor.
 func adaptLegacy(fn func(*core.Req)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor, _ := actorFromContext(r.Context())

@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"registry3/internal/auth"
-	"registry3/internal/backups"
 	"registry3/internal/core"
 	"registry3/internal/httpapi"
 )
@@ -22,28 +21,28 @@ type apiRoute struct {
 }
 
 // apiRoutes возвращает полную таблицу маршрутов /api/ с реализациями сервисов
-// по умолчанию (auth.Service, cards.Service и imports.Service).
+// по умолчанию (auth.Service, cards.Service, imports.Service и backups.Service).
 func apiRoutes() []apiRoute {
-	return apiRoutesWithServices(nil, nil, nil)
+	return apiRoutesWithServices(nil, nil, nil, nil)
 }
 
 // apiRoutesWithAuth возвращает полную таблицу маршрутов /api/ с сервисом svc для
-// обработчиков auth (при nil используется auth.Service{}) и сервисами cards и
-// imports по умолчанию.
+// обработчиков auth (при nil используется auth.Service{}) и сервисами cards,
+// imports и backups по умолчанию.
 func apiRoutesWithAuth(svc AuthService) []apiRoute {
-	return apiRoutesWithServices(svc, nil, nil)
+	return apiRoutesWithServices(svc, nil, nil, nil)
 }
 
 // apiRoutesWithServices возвращает полную таблицу маршрутов /api/ с сервисами
-// authSvc, cardsSvc и importsSvc для соответствующих обработчиков (при nil
-// используются auth.Service{}, cards.Service{} и imports.Service{}). Маршруты
-// auth, cards и imports регистрируют новые обработчики напрямую, а backups
-// пока использует временный legacy-адаптер. Только POST /api/login не требует
-// сеанса.
-func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService) []apiRoute {
+// authSvc, cardsSvc, importsSvc и backupsSvc для соответствующих обработчиков
+// (при nil используются auth.Service{}, cards.Service{}, imports.Service{} и
+// backups.Service{}). Все доменные маршруты регистрируют новые обработчики
+// напрямую; только POST /api/login не требует сеанса.
+func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService, backupsSvc BackupsService) []apiRoute {
 	authHandlers := NewAuthHandlers(authSvc)
 	cardsHandlers := NewCardsHandlers(cardsSvc)
 	importsHandlers := NewImportsHandlers(importsSvc)
+	backupsHandlers := NewBackupsHandlers(backupsSvc)
 	return []apiRoute{
 		{method: http.MethodPost, path: "/api/login", handler: authHandlers.Login, auth: false},
 		{method: http.MethodGet, path: "/api/me", handler: authHandlers.Me, auth: true},
@@ -71,8 +70,8 @@ func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSv
 		{method: http.MethodPut, path: "/api/users", handler: authHandlers.SaveUser, auth: true},
 		{method: http.MethodPut, path: "/api/roles", handler: authHandlers.SaveRole, auth: true},
 		{method: http.MethodDelete, path: "/api/sessions", handler: authHandlers.RevokeSession, auth: true},
-		{method: http.MethodGet, path: "/api/system", legacy: func(q *core.Req) { backups.System(q, "GET system") }, auth: true},
-		{method: http.MethodPost, path: "/api/backup", legacy: func(q *core.Req) { backups.System(q, "POST backup") }, auth: true},
+		{method: http.MethodGet, path: "/api/system", handler: backupsHandlers.System, auth: true},
+		{method: http.MethodPost, path: "/api/backup", handler: backupsHandlers.Backup, auth: true},
 	}
 }
 

@@ -245,8 +245,8 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 
 // TestAPIRouteTable проверяет полноту и согласованность таблицы маршрутов /api/:
 // все 28 сочетаний метод+путь уникальны, обработчики заданы, публичен только /api/login,
-// все 26 переведённых маршрутов (9 auth, 7 read cards, 5 write cards/catalog и
-// 5 imports) используют новые обработчики, а оставшиеся (backups) — legacy-адаптер.
+// все 28 маршрутов (9 auth, 7 read cards, 5 write cards/catalog, 5 imports и
+// 2 backups/system) используют новые обработчики без legacy-адаптера.
 func TestAPIRouteTable(t *testing.T) {
 	routes := apiRoutes()
 	if len(routes) != 28 {
@@ -279,23 +279,21 @@ func TestAPIRouteTable(t *testing.T) {
 		"POST /api/apply":      true,
 		"POST /api/undo":       true,
 		"GET /api/batches":     true,
+		"GET /api/system":      true,
+		"POST /api/backup":     true,
 	}
 	seen := make(map[string]bool, len(routes))
 	publicCount := 0
 	for _, route := range routes {
 		key := route.method + " " + route.path
-		if route.handler == nil && route.legacy == nil {
-			t.Errorf("%s: nil handler", key)
+		if !migratedRoutes[key] {
+			t.Errorf("%s: unexpected route", key)
+		}
+		if route.handler == nil || route.legacy != nil {
+			t.Errorf("%s: route must use new handler without legacy adapter", key)
 		}
 		if !strings.HasPrefix(route.path, "/api/") {
 			t.Errorf("%s: path must start with /api/", key)
-		}
-		if migratedRoutes[key] {
-			if route.handler == nil || route.legacy != nil {
-				t.Errorf("%s: migrated route must use new handler without legacy adapter", key)
-			}
-		} else if route.legacy == nil || route.handler != nil {
-			t.Errorf("%s: unmigrated route must use only legacy adapter", key)
 		}
 		if seen[key] {
 			t.Errorf("duplicate route %s", key)
@@ -311,46 +309,33 @@ func TestAPIRouteTable(t *testing.T) {
 	if publicCount != 1 {
 		t.Fatalf("public routes = %d, want 1", publicCount)
 	}
+	if len(seen) != len(migratedRoutes) {
+		t.Fatalf("registered routes = %d, want %d", len(seen), len(migratedRoutes))
+	}
 }
 
 // TestAPIRouteDispatch проверяет сопоставление каждого зарегистрированного
-// маршрута /api/ его обработчику через тестовую таблицу шпионов для обоих
-// видов обработчиков (новый HandlerFunc и временный legacy-адаптер).
+// маршрута /api/ его новому обработчику через тестовую таблицу шпионов и
+// отсутствие legacy-обработчиков во всех 28 маршрутах.
 func TestAPIRouteDispatch(t *testing.T) {
 	useStubDB(t, &stubDBConfig{})
 	routes := apiRoutes()
 
-	t.Run("new handler", func(t *testing.T) {
-		var called []string
-		spies := make([]apiRoute, len(routes))
-		for i, route := range routes {
-			spies[i] = route
-			spies[i].auth = false
-			spies[i].legacy = nil
-			key := route.method + " " + route.path
-			spies[i].handler = func(w http.ResponseWriter, _ *http.Request) error {
-				called = append(called, key)
-				return httpapi.WriteJSON(w, http.StatusOK, map[string]string{"route": key})
-			}
+	var called []string
+	spies := make([]apiRoute, len(routes))
+	for i, route := range routes {
+		if route.handler == nil || route.legacy != nil {
+			t.Fatalf("%s %s: route must use new handler without legacy adapter", route.method, route.path)
 		}
-		assertRouteDispatch(t, spies, routes, &called)
-	})
-
-	t.Run("legacy adapter", func(t *testing.T) {
-		var called []string
-		spies := make([]apiRoute, len(routes))
-		for i, route := range routes {
-			spies[i] = route
-			spies[i].auth = false
-			spies[i].handler = nil
-			key := route.method + " " + route.path
-			spies[i].legacy = func(q *core.Req) {
-				called = append(called, key)
-				q.Send(core.M{"route": key})
-			}
+		spies[i] = route
+		spies[i].auth = false
+		key := route.method + " " + route.path
+		spies[i].handler = func(w http.ResponseWriter, _ *http.Request) error {
+			called = append(called, key)
+			return httpapi.WriteJSON(w, http.StatusOK, map[string]string{"route": key})
 		}
-		assertRouteDispatch(t, spies, routes, &called)
-	})
+	}
+	assertRouteDispatch(t, spies, routes, &called)
 }
 
 // assertRouteDispatch проверяет, что каждый маршрут из routes вызывает ровно

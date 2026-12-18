@@ -19,36 +19,152 @@ import (
 
 var backupLock sync.Mutex
 
+// BackupResult — результат создания резервной копии: имя созданного .dump-файла.
+type BackupResult struct {
+	Name string
+}
+
+// Copy — описание существующего .dump-файла резервной копии в BACKUP_DIR.
+type Copy struct {
+	Name  string
+	Bytes int64
+	Date  time.Time
+}
+
+// SystemStatus — доменный результат GET /api/system: версия PostgreSQL, размер
+// БД, список копий, время планировщика, счётчики, аптайм и открытые соединения.
+type SystemStatus struct {
+	Version  string
+	Size     int64
+	Copies   []Copy
+	Time     string
+	Requests int64
+	Errors   int64
+	Uptime   string
+	Pool     int
+}
+
+// Service реализует доменные операции резервного копирования и системного
+// статуса. Методы не зависят от HTTP: принимают контекст и актора, возвращают
+// типизированный результат и ошибку core.Problem либо нормализованную ошибку.
+type Service struct{}
+
 // backupDir returns BACKUP_DIR or "backups" when unset.
 func backupDir() string { return config.Env("BACKUP_DIR", "backups") }
 
-// MakeBackup creates a custom-format pg_dump snapshot in backupDir under a
-// non-blocking process-wide lock. It writes to a .tmp file with a 4-minute
-// timeout (excluding sessions and previews data), atomically renames it to
-// SIM-<timestamp>-<random>.dump, and records an audit_log entry for actor/ip.
-// It panics with 400 when another backup is running or pg_dump fails, and via
-// core.Check on filesystem or database errors. Returns the created file name.
-func MakeBackup(actor, ip string) string {
+// RequireBackupRight возвращает ошибку 403 «Нет доступа к этой операции»,
+// если актор ограничен подразделением (Dept != "") или не обладает глобальным
+// правом "backup" (либо "*").
+func RequireBackupRight(actor core.Actor) error {
+	return auth.RequireGlobal(actor, "backup")
+}
+
+// createBackup создаёт резервную копию pg_dump в формате custom в backupDir под
+// неблокирующей процессной блокировкой. Пишет во временный .tmp-файл с
+// таймаутом 4 минуты (исключая данные sessions и previews), атомарно
+// переименовывает его в SIM-<timestamp>-<random>.dump и записывает событие в
+// audit_log от имени actor/ip.
+//
+// Возвращает имя файла либо ошибку: 400 «Уже создаётся копия. Повторите позже»
+// при занятой блокировке, 400 с сообщением о pg_dump при сбое команды и
+// нормализованную через core.ToProblem ошибку ФС/БД (500 без деталей) в
+// остальных случаях.
+func createBackup(ctx context.Context, actor, ip string) (string, error) {
 	if !backupLock.TryLock() {
-		core.Fail("Уже создаётся копия. Повторите позже")
+		return "", core.Problem{Code: 400, Msg: "Уже создаётся копия. Повторите позже"}
 	}
 	defer backupLock.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	dir := backupDir()
-	core.Check(os.MkdirAll(dir, 0700))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", core.ToProblem(err)
+	}
 	name := "SIM-" + time.Now().Format("20060102-150405") + "-" + rand.Text()[:6] + ".dump"
 	path := filepath.Join(dir, name)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	cmdCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, config.Env("PG_DUMP", "pg_dump"), "-w", "-Fc", "--exclude-table-data=public.sessions", "--exclude-table-data=public.previews", "-f", path+".tmp")
+	cmd := exec.CommandContext(cmdCtx, config.Env("PG_DUMP", "pg_dump"), "-w", "-Fc", "--exclude-table-data=public.sessions", "--exclude-table-data=public.previews", "-f", path+".tmp")
 	cmd.Stderr = os.Stderr
 	if e := cmd.Run(); e != nil {
 		log.Print(e)
-		core.Fail("Копия не создана. Проверьте pg_dump, доступ к БД и каталогу.")
+		return "", core.Problem{Code: 400, Msg: "Копия не создана. Проверьте pg_dump, доступ к БД и каталогу.", Err: e}
 	}
-	core.Check(os.Rename(path+".tmp", path))
-	_, e := core.DB.Exec("INSERT INTO audit_log(actor,ip,action,detail) VALUES($1,$2,'Резервная копия',$3)", actor, ip, name)
-	core.Check(e)
+	if err := os.Rename(path+".tmp", path); err != nil {
+		return "", core.ToProblem(err)
+	}
+	if _, err := core.DB.ExecContext(ctx, "INSERT INTO audit_log(actor,ip,action,detail) VALUES($1,$2,'Резервная копия',$3)", actor, ip, name); err != nil {
+		return "", core.ToProblem(err)
+	}
+	return name, nil
+}
+
+// MakeBackup создаёт резервную копию через createBackup и возвращает имя
+// файла. Это совместимая паникующая обёртка для CLI, планировщика и
+// imports.Apply: при ошибке паникует значением error (core.Problem для
+// блокировки и сбоя pg_dump, нормализованная ошибка для ФС/БД).
+func MakeBackup(actor, ip string) string {
+	name, err := createBackup(context.Background(), actor, ip)
+	if err != nil {
+		panic(err)
+	}
 	return name
+}
+
+// Backup создаёт немедленную резервную копию от имени actor и возвращает её
+// имя. Требует глобальное право "backup" (403 без обращения к БД) и возвращает
+// ошибки через error без записи HTTP-ответа.
+func (Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, error) {
+	if err := RequireBackupRight(actor); err != nil {
+		return BackupResult{}, err
+	}
+	name, err := createBackup(ctx, actor.Login, actor.IP)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	return BackupResult{Name: name}, nil
+}
+
+// System возвращает системный статус: версию PostgreSQL, размер БД, список
+// .dump-файлов в BACKUP_DIR (пустой список — не-nil срез), время BACKUP_TIME
+// (по умолчанию "02:00"), счётчики запросов/ошибок, аптайм с округлением до
+// секунд и число открытых соединений пула. Требует глобальное право "backup"
+// (403 без обращения к БД); ошибки БД и файловой системы нормализуются через
+// core.ToProblem без раскрытия деталей.
+func (Service) System(ctx context.Context, actor core.Actor) (SystemStatus, error) {
+	if err := RequireBackupRight(actor); err != nil {
+		return SystemStatus{}, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var status SystemStatus
+	if err := core.DB.QueryRowContext(ctx, "SELECT current_setting('server_version'),pg_database_size(current_database())").Scan(&status.Version, &status.Size); err != nil {
+		return SystemStatus{}, core.ToProblem(err)
+	}
+	copies := []Copy{}
+	entries, err := os.ReadDir(backupDir())
+	if err != nil && !os.IsNotExist(err) {
+		return SystemStatus{}, core.ToProblem(err)
+	}
+	for _, v := range entries {
+		if v.IsDir() || !strings.HasSuffix(v.Name(), ".dump") {
+			continue
+		}
+		info, err := v.Info()
+		if err != nil {
+			return SystemStatus{}, core.ToProblem(err)
+		}
+		copies = append(copies, Copy{Name: v.Name(), Bytes: info.Size(), Date: info.ModTime()})
+	}
+	status.Copies = copies
+	status.Time = config.Env("BACKUP_TIME", "02:00")
+	status.Requests = core.Calls.Load()
+	status.Errors = core.Failures.Load()
+	status.Uptime = fmt.Sprint(time.Since(core.Opened).Round(time.Second))
+	status.Pool = core.DB.Stats().OpenConnections
+	return status, nil
 }
 
 // Schedule runs maintenance every minute until ctx is cancelled: it deletes
@@ -79,32 +195,4 @@ func Schedule(ctx context.Context) {
 			}()
 		}
 	}
-}
-
-// System handles global-only (backup right) routes: POST backup creates an
-// immediate backup and returns its file name; GET system reports the
-// PostgreSQL version, database size, existing .dump files, schedule time,
-// request/error counters, uptime, and open pool connections.
-func System(q *core.Req, route string) {
-	q.Global("backup")
-	if route == "POST backup" {
-		q.Send(core.M{"name": MakeBackup(q.Login, q.IP)})
-		return
-	}
-	var version string
-	var size int64
-	core.Check(core.DB.QueryRow("SELECT current_setting('server_version'),pg_database_size(current_database())").Scan(&version, &size))
-	items := []core.M{}
-	entries, e := os.ReadDir(backupDir())
-	if e != nil && !os.IsNotExist(e) {
-		core.Check(e)
-	}
-	for _, v := range entries {
-		if !v.IsDir() && strings.HasSuffix(v.Name(), ".dump") {
-			i, e := v.Info()
-			core.Check(e)
-			items = append(items, core.M{"name": v.Name(), "bytes": i.Size(), "date": i.ModTime()})
-		}
-	}
-	q.Send(core.M{"version": version, "size": size, "copies": items, "time": config.Env("BACKUP_TIME", "02:00"), "requests": core.Calls.Load(), "errors": core.Failures.Load(), "uptime": fmt.Sprint(time.Since(core.Opened).Round(time.Second)), "pool": core.DB.Stats().OpenConnections})
 }
