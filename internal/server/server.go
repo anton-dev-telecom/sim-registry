@@ -4,24 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
-	"github.com/lib/pq"
 	"github.com/pressly/goose/v3"
 
 	"registry3/internal/auth"
 	"registry3/internal/backups"
-	"registry3/internal/cards"
 	"registry3/internal/config"
 	"registry3/internal/core"
-	"registry3/internal/imports"
+	"registry3/internal/httpapi"
 )
 
 // Connect opens the PostgreSQL pool in core.DB using PG* environment
@@ -52,155 +47,15 @@ func Migrate(assets fs.FS) {
 	core.Check(goose.Up(core.DB, "migrations"))
 }
 
-// Handler returns the root HTTP handler serving health, metrics, OpenAPI,
-// static UI assets, and /api/ routes from the embedded assets filesystem.
+// Handler возвращает корневой HTTP-обработчик приложения: собирает
+// http.ServeMux со служебными маршрутами, /api/ и статикой ui/dist из
+// встроенной файловой системы и оборачивает его в глобальные middleware
+// заголовков безопасности и восстановления после паник с маппингом core.
 func Handler(assets fs.FS) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handle(assets, w, r)
-	})
-}
-
-// handle sets security headers and dispatches requests: /healthz pings the DB,
-// /metrics requires METRICS_TOKEN bearer auth, and /openapi.yaml plus ui/dist
-// serve static content (non-root trailing slashes return 404). For /api/* it
-// counts requests, recovers panics (rolling back any open transaction and
-// mapping core.Problem and pq.Error codes to 400/409/500 text responses),
-// resolves client IP (honoring X-Real-IP for loopback or TRUST_PROXY=1 with
-// PUBLIC_URL), enforces X-Registry: 3 and same-origin Origin on non-GET
-// requests, caps the body at 20 MiB, authenticates the session (except POST
-// login), and invokes the matching domain handler.
-func handle(assets fs.FS, w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-	if r.URL.Path == "/healthz" {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if core.DB.PingContext(ctx) != nil {
-			http.Error(w, "Database unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		_, _ = fmt.Fprint(w, "ok")
-		return
-	}
-	if r.URL.Path == "/metrics" {
-		if os.Getenv("METRICS_TOKEN") == "" || r.Header.Get("Authorization") != "Bearer "+os.Getenv("METRICS_TOKEN") {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		_, _ = fmt.Fprintf(w, "sim_requests_total %d\nsim_errors_total %d\nsim_db_busy %d\nsim_uptime_seconds %.0f\n", core.Calls.Load(), core.Failures.Load(), core.DB.Stats().InUse, time.Since(core.Opened).Seconds())
-		return
-	}
-	if !strings.HasPrefix(r.URL.Path, "/api/") {
-		if r.URL.Path == "/openapi.yaml" {
-			b, _ := fs.ReadFile(assets, "docs/openapi.yaml")
-			w.Header().Set("Content-Type", "application/yaml")
-			_, _ = w.Write(b)
-			return
-		}
-		if strings.HasSuffix(r.URL.Path, "/") && r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		root, _ := fs.Sub(assets, "ui/dist")
-		http.FileServer(http.FS(root)).ServeHTTP(w, r)
-		return
-	}
-	core.Calls.Add(1)
-	q := &core.Req{R: r, W: w}
-	defer func() {
-		if q.Tx != nil {
-			q.Tx.Rollback()
-		}
-		if x := recover(); x != nil {
-			core.Failures.Add(1)
-			p := core.Problem{Code: 500, Msg: "Ошибка операции. Проверьте журнал сервера."}
-			switch v := x.(type) {
-			case core.Problem:
-				p = v
-			case *pq.Error:
-				log.Printf("DB %s %s %s", v.Code, v.Message, v.Constraint)
-				switch string(v.Code) {
-				case "23505", "40001", "40P01":
-					p = core.Problem{Code: 409, Msg: "Конфликт данных. Проверьте уникальность и обновите список."}
-				case "23503", "23514", "22P02":
-					p = core.Problem{Code: 400, Msg: "Проверьте значения полей и связи со справочниками"}
-				}
-			default:
-				log.Printf("%s: %v", r.URL.Path, x)
-			}
-			http.Error(w, p.Msg, p.Code)
-		}
-	}()
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	q.IP = host
-	origin := "http://" + r.Host
-	if config.Env("PUBLIC_URL", "") != "" {
-		origin = strings.TrimSuffix(os.Getenv("PUBLIC_URL"), ":80")
-		if net.ParseIP(host).IsLoopback() || os.Getenv("TRUST_PROXY") == "1" {
-			if v := net.ParseIP(r.Header.Get("X-Real-IP")); v != nil {
-				q.IP = v.String()
-			}
-		}
-	}
-	if r.Method != "GET" {
-		core.Require(r.Header.Get("X-Registry") == "3" && (r.Header.Get("Origin") == "" || r.Header.Get("Origin") == origin))
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 20<<20)
-	route := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/")
-	if route == "POST login" {
-		auth.Login(q)
-		return
-	}
-	auth.Auth(q)
-	switch route {
-	case "GET me":
-		q.Send(q.Actor)
-	case "POST logout":
-		auth.Logout(q)
-	case "POST password":
-		auth.ChangePassword(q)
-	case "POST otp":
-		auth.OTP(q)
-	case "GET values":
-		cards.Values(q)
-	case "GET summary":
-		cards.Summary(q)
-	case "POST query":
-		cards.List(q, false)
-	case "POST export":
-		cards.List(q, true)
-	case "POST cards":
-		cards.Save(q)
-	case "PUT cards":
-		cards.Save(q)
-	case "POST bulk":
-		cards.Bulk(q)
-	case "GET history":
-		cards.History(q)
-	case "GET catalog", "POST catalog", "DELETE catalog":
-		cards.Catalog(q)
-	case "POST preview":
-		imports.Preview(q)
-	case "POST apply":
-		imports.Apply(q)
-	case "GET report":
-		imports.Report(q)
-	case "POST undo":
-		imports.Undo(q)
-	case "GET batches":
-		imports.Batches(q)
-	case "GET audit":
-		cards.AuditList(q)
-	case "GET admin", "PUT users", "PUT roles", "DELETE sessions":
-		auth.Admin(q, route)
-	case "GET system", "POST backup":
-		backups.System(q, route)
-	default:
-		http.NotFound(w, r)
-	}
+	return httpapi.Chain(newMux(assets, apiRoutes()),
+		httpapi.SecurityHeaders,
+		httpapi.RecoverPanicsWith(httpapi.WithErrorMapper(core.MapError)),
+	)
 }
 
 // Serve connects to the database, optionally runs migrations and bootstrap
