@@ -305,7 +305,7 @@ func loadCards(ctx context.Context, tx *core.TxSession, ids []int64) (map[int64]
 // карточку через Clean (400), проверяет права через Allowed (403) и в
 // транзакции записывает изменение с действием аудита «Добавление» или
 // «Изменение». Возвращает типизированные ошибки без записи HTTP-ответа.
-func (Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) error {
+func (svc Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) error {
 	if !update {
 		if c.ID != 0 {
 			return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
@@ -316,11 +316,11 @@ func (Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) 
 		if !Allowed(actor, c.V, nil) {
 			return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 		}
-		return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		return core.InTx(ctx, svc.db(), actor, func(tx *core.TxSession) error {
 			return writeCard(ctx, tx, c, "Добавление")
 		})
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, svc.db(), actor, func(tx *core.TxSession) error {
 		v, err := existing(ctx, tx, c)
 		if err != nil {
 			return err
@@ -341,14 +341,14 @@ func (Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) 
 // проверяет наличие, версию и доступность, очищает и валидирует строку (Clean)
 // и проверяет права (Allowed), после чего записывает все изменения с действием
 // аудита «Массовое изменение».
-func (Service) Bulk(ctx context.Context, actor core.Actor, in BulkInput) error {
+func (svc Service) Bulk(ctx context.Context, actor core.Actor, in BulkInput) error {
 	if !Can(actor, "edit") {
 		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
 	if in.Field < 0 || in.Field >= len(cols) || in.Field == 1 || in.Field == 2 || len(in.Cards) == 0 || len(in.Cards) > 500 {
 		return core.Problem{Code: 400, Msg: "Выберите от 1 до 500 строк и допустимое поле"}
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, svc.db(), actor, func(tx *core.TxSession) error {
 		list := append([]Card(nil), in.Cards...)
 		ids := make([]int64, len(list))
 		for i, c := range list {
@@ -382,7 +382,7 @@ func (Service) Bulk(ctx context.Context, actor core.Actor, in BulkInput) error {
 // название и проверяет поле и непустое имя (400 «Проверьте название»), затем в
 // транзакции выполняет INSERT или DELETE и пишет аудит «Справочник» с detail
 // "<method> <Поле> · <имя>".
-func (Service) CatalogMutate(ctx context.Context, actor core.Actor, method string, in CatalogInput) error {
+func (svc Service) CatalogMutate(ctx context.Context, actor core.Actor, method string, in CatalogInput) error {
 	if err := RequireGlobal(actor, "catalog"); err != nil {
 		return err
 	}
@@ -391,7 +391,7 @@ func (Service) CatalogMutate(ctx context.Context, actor core.Actor, method strin
 	if t == "" || in.Name == "" {
 		return core.Problem{Code: 400, Msg: "Проверьте название"}
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, svc.db(), actor, func(tx *core.TxSession) error {
 		s := "INSERT INTO " + t + " VALUES($1)"
 		if method == "DELETE" {
 			s = "DELETE FROM " + t + " WHERE name=$1"

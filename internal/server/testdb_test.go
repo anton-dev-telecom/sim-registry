@@ -317,9 +317,9 @@ func positionalArgs(args []driver.NamedValue) []any {
 	return out
 }
 
-// useStubDB регистрирует тестовый драйвер (один раз на процесс), открывает
-// *sql.DB с конфигурацией cfg и подменяет core.DB до конца теста.
-func useStubDB(t *testing.T, cfg *stubDBConfig) *sql.DB {
+// openStubDB регистрирует тестовый драйвер (один раз на процесс), открывает
+// *sql.DB с конфигурацией cfg и закрывает его в конце теста.
+func openStubDB(t *testing.T, cfg *stubDBConfig) *sql.DB {
 	t.Helper()
 	stubDriverOnce.Do(func() { sql.Register("server_stub", stubDriver{}) })
 	dsn := fmt.Sprintf("stub-%d", stubDSNSeq.Add(1))
@@ -329,12 +329,29 @@ func useStubDB(t *testing.T, cfg *stubDBConfig) *sql.DB {
 		stubConfigs.Delete(dsn)
 		t.Fatalf("open stub db: %v", err)
 	}
-	prev := core.DB
-	core.DB = db
 	t.Cleanup(func() {
-		core.DB = prev
 		_ = db.Close()
 		stubConfigs.Delete(dsn)
 	})
 	return db
+}
+
+// useStubDB открывает *sql.DB с конфигурацией cfg и подменяет core.DB до
+// конца теста.
+func useStubDB(t *testing.T, cfg *stubDBConfig) *sql.DB {
+	t.Helper()
+	db := openStubDB(t, cfg)
+	prev := core.DB
+	core.DB = db
+	t.Cleanup(func() { core.DB = prev })
+	return db
+}
+
+// withoutGlobalDB сохраняет прежний core.DB, обнуляет его до конца теста и
+// возвращает его в cleanup.
+func withoutGlobalDB(t *testing.T) {
+	t.Helper()
+	prev := core.DB
+	core.DB = nil
+	t.Cleanup(func() { core.DB = prev })
 }

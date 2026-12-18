@@ -116,7 +116,17 @@ type UndoInput struct {
 // HTTP: принимают контекст, актора, хеш токена сеанса и типизированные входные
 // данные, возвращают типизированные результаты и ошибки core.Problem либо
 // нормализованные ошибки БД.
-type Service struct{}
+type Service struct {
+	DB *sql.DB
+}
+
+// db возвращает пул БД сервиса или общий core.DB, если поле DB не задано.
+func (svc Service) db() *sql.DB {
+	if svc.DB != nil {
+		return svc.DB
+	}
+	return core.DB
+}
 
 // RequireImportRight возвращает ошибку 403 «Нет доступа к этой операции»,
 // если у актора нет права "import".
@@ -150,7 +160,7 @@ func RequireUndoRights(actor core.Actor) error {
 // сохраняет Plan в previews с TTL 30 минут (заменяя старые предпросмотры
 // сеанса), записывает аудит «Проверка импорта» и возвращает счётчики, первые
 // ошибки и примеры изменений. token — SHA-256 хеш токена cookie сеанса.
-func (Service) Preview(ctx context.Context, actor core.Actor, token string, in PreviewInput) (PreviewResult, error) {
+func (svc Service) Preview(ctx context.Context, actor core.Actor, token string, in PreviewInput) (PreviewResult, error) {
 	if err := RequireImportRight(actor); err != nil {
 		return PreviewResult{}, err
 	}
@@ -228,7 +238,7 @@ func (Service) Preview(ctx context.Context, actor core.Actor, token string, in P
 	}
 	existing := map[string]cards.Card{}
 	occupied := map[string]int64{}
-	records, err := core.DB.QueryContext(ctx, "SELECT id,version,vals FROM phone_numbers WHERE NOT removed AND (phone=ANY($1) OR icc=ANY($2))", pq.Array(phones), pq.Array(iccs))
+	records, err := svc.db().QueryContext(ctx, "SELECT id,version,vals FROM phone_numbers WHERE NOT removed AND (phone=ANY($1) OR icc=ANY($2))", pq.Array(phones), pq.Array(iccs))
 	if err != nil {
 		return PreviewResult{}, core.ToProblem(err)
 	}
@@ -332,7 +342,7 @@ func (Service) Preview(ctx context.Context, actor core.Actor, token string, in P
 	if err != nil {
 		return PreviewResult{}, core.ToProblem(err)
 	}
-	if err := core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	if err := core.InTx(ctx, svc.db(), actor, func(tx *core.TxSession) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM previews WHERE created<now()-interval '30 min' OR owner_hash=$1", token); err != nil {
 			return err
 		}
@@ -360,13 +370,13 @@ func (Service) Preview(ctx context.Context, actor core.Actor, token string, in P
 // (хешу токена сеанса). Требует право "import" (403); при отсутствии,
 // истечении срока или принадлежности другому сеансу возвращает 400
 // «Проверьте файл заново. Предпросмотр устарел».
-func (Service) loadPlan(ctx context.Context, actor core.Actor, token, id string) (Plan, error) {
+func (svc Service) loadPlan(ctx context.Context, actor core.Actor, token, id string) (Plan, error) {
 	if err := RequireImportRight(actor); err != nil {
 		return Plan{}, err
 	}
 	var raw []byte
 	var p Plan
-	if err := core.DB.QueryRowContext(ctx, "SELECT payload FROM previews WHERE id=$1 AND owner_hash=$2 AND created>now()-interval '30 min'", id, token).Scan(&raw); err != nil {
+	if err := svc.db().QueryRowContext(ctx, "SELECT payload FROM previews WHERE id=$1 AND owner_hash=$2 AND created>now()-interval '30 min'", id, token).Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Plan{}, core.Problem{Code: 400, Msg: "Проверьте файл заново. Предпросмотр устарел"}
 		}
@@ -393,7 +403,7 @@ func (s Service) Report(ctx context.Context, actor core.Actor, token string, in 
 		issues = p.Errors
 		name = "Errors"
 	}
-	if err := core.WriteAudit(ctx, core.DB, actor, "Отчёт Excel", name+" "+p.File); err != nil {
+	if err := core.WriteAudit(ctx, s.db(), actor, "Отчёт Excel", name+" "+p.File); err != nil {
 		return ReportResult{}, core.ToProblem(err)
 	}
 	if issues == nil {
@@ -405,7 +415,7 @@ func (s Service) Report(ctx context.Context, actor core.Actor, token string, in 
 // Apply подтверждает загрузку POST /api/apply: загружает предпросмотр сеанса
 // (право "import"), требует хотя бы одного изменения (400 «Нет изменений»),
 // при PRE_IMPORT_BACKUP=1 (по умолчанию) создаёт резервную копию через
-// backups.CreateBackup с возвратом ошибки, а затем в одной транзакции core.InTx
+// backups.CreateBackupWithDB с возвратом ошибки, а затем в одной транзакции core.InTx
 // вставляет import_sessions и записывает изменения карточек через cards.Write
 // с действием «Импорт» и batch = ID предпросмотра.
 func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in ApplyInput) error {
@@ -417,11 +427,11 @@ func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in A
 		return core.Problem{Code: 400, Msg: "Нет изменений"}
 	}
 	if config.Env("PRE_IMPORT_BACKUP", "1") == "1" {
-		if _, err := backups.CreateBackup(ctx, actor.Login, actor.IP); err != nil {
+		if _, err := backups.CreateBackupWithDB(ctx, s.db(), actor.Login, actor.IP); err != nil {
 			return err
 		}
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO import_sessions(id,actor,dept,filename,mode,added,changed,skipped,fixed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", p.ID, actor.Login, actor.Dept, p.File, p.Mode, p.Added, p.Changed, p.Same+len(p.Errors)+len(p.Duplicates), p.Fixed); err != nil {
 			return err
 		}
@@ -432,11 +442,11 @@ func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in A
 // Batches возвращает до 200 записей истории импорта из import_sessions в
 // области подразделения актора (сортировка created DESC). Требует право
 // "import" (403). Пустой результат возвращается не-nil срезом.
-func (Service) Batches(ctx context.Context, actor core.Actor) ([]Batch, error) {
+func (svc Service) Batches(ctx context.Context, actor core.Actor) ([]Batch, error) {
 	if err := RequireImportRight(actor); err != nil {
 		return nil, err
 	}
-	rows, err := core.DB.QueryContext(ctx, "SELECT id,actor,dept,created,filename,mode,added,changed,skipped,fixed,undone FROM import_sessions WHERE ($1='' OR dept=$1) ORDER BY created DESC LIMIT 200", actor.Dept)
+	rows, err := svc.db().QueryContext(ctx, "SELECT id,actor,dept,created,filename,mode,added,changed,skipped,fixed,undone FROM import_sessions WHERE ($1='' OR dept=$1) ORDER BY created DESC LIMIT 200", actor.Dept)
 	if err != nil {
 		return nil, core.ToProblem(err)
 	}
@@ -463,11 +473,11 @@ func (Service) Batches(ctx context.Context, actor core.Actor) ([]Batch, error) {
 // откатывает изменённые записи через cards.Write и пишет аудит «Отмена
 // загрузки». Возвращает 400 «Загрузка не найдена или уже отменена» и
 // «Не найдена история импорта» при отсутствии загрузки или истории.
-func (Service) Undo(ctx context.Context, actor core.Actor, in UndoInput) error {
+func (svc Service) Undo(ctx context.Context, actor core.Actor, in UndoInput) error {
 	if err := RequireUndoRights(actor); err != nil {
 		return err
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, svc.db(), actor, func(tx *core.TxSession) error {
 		r, err := tx.ExecContext(ctx, "UPDATE import_sessions SET undone=now() WHERE id=$1 AND undone IS NULL", in.ID)
 		if err != nil {
 			return err

@@ -5,8 +5,11 @@ import (
 	"net/http"
 
 	"registry3/internal/auth"
+	"registry3/internal/backups"
+	"registry3/internal/cards"
 	"registry3/internal/core"
 	"registry3/internal/httpapi"
+	"registry3/internal/imports"
 )
 
 // apiRoute описывает маршрут /api/: HTTP-метод, путь, обработчик handler
@@ -20,9 +23,15 @@ type apiRoute struct {
 }
 
 // apiRoutes возвращает полную таблицу маршрутов /api/ с реализациями сервисов
-// по умолчанию (auth.Service, cards.Service, imports.Service и backups.Service).
+// по умолчанию (auth.Service, cards.Service, imports.Service и backups.Service),
+// получающими core.DB как явную зависимость.
 func apiRoutes() []apiRoute {
-	return apiRoutesWithServices(nil, nil, nil, nil)
+	return apiRoutesWithServices(
+		auth.Service{DB: core.DB},
+		cards.Service{DB: core.DB},
+		imports.Service{DB: core.DB},
+		backups.Service{DB: core.DB},
+	)
 }
 
 // apiRoutesWithAuth возвращает полную таблицу маршрутов /api/ с сервисом svc для

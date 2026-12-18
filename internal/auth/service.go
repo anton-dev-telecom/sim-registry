@@ -25,7 +25,17 @@ var errLoginRejected = errors.New("auth: login rejected")
 // Методы Service не зависят от HTTP: принимают контекст, акторa и типизированные
 // входные структуры, возвращают типизированные результаты и ошибки
 // (core.Problem либо нормализованные через core.ToProblem ошибки БД).
-type Service struct{}
+type Service struct {
+	DB *sql.DB
+}
+
+// db возвращает пул БД сервиса или общий core.DB, если поле DB не задано.
+func (s Service) db() *sql.DB {
+	if s.DB != nil {
+		return s.DB
+	}
+	return core.DB
+}
 
 // LoginInput — параметры входа: логин, пароль, одноразовый TOTP-код и IP клиента.
 type LoginInput struct {
@@ -141,7 +151,7 @@ func RequireGlobal(actor core.Actor, s string) error {
 // откатывается, событие «Вход отклонён» записывается в аудит вне транзакции,
 // а вызывающему возвращается ошибка 401 «Проверьте логин, пароль и одноразовый код».
 // Счётчик неудачных попыток сбрасывается только после успешной фиксации сеанса.
-func (Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
+func (s Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
 	login := strings.ToLower(strings.TrimSpace(in.Login))
 	if len(login) > 120 || len(in.Password) > 512 {
 		return LoginResult{}, core.Problem{Code: 400, Msg: "Проверьте длину данных"}
@@ -159,7 +169,7 @@ func (Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
 	}
 	var hash, otp string
 	var directory bool
-	err := core.DB.QueryRowContext(ctx, "SELECT pass,otp,directory FROM staff WHERE login=$1 AND enabled", login).Scan(&hash, &otp, &directory)
+	err := s.db().QueryRowContext(ctx, "SELECT pass,otp,directory FROM staff WHERE login=$1 AND enabled", login).Scan(&hash, &otp, &directory)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return LoginResult{}, core.ToProblem(err)
 	}
@@ -170,13 +180,13 @@ func (Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
 		valid = verify(in.Password, hash)
 	}
 	if !valid || err != nil {
-		return LoginResult{}, rejectLogin(ctx, actor)
+		return LoginResult{}, rejectLogin(ctx, s.db(), actor)
 	}
 	if otp != "" && in.Code == "" {
 		return LoginResult{Challenge: true}, nil
 	}
 	token := rand.Text()
-	err = core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	err = core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		var lockLogin string
 		if e := tx.QueryRowContext(ctx, "SELECT login FROM staff WHERE login=$1 AND enabled AND pass=$2 AND otp=$3 AND directory=$4 FOR UPDATE", login, hash, otp, directory).Scan(&lockLogin); e != nil {
 			return errLoginRejected
@@ -202,7 +212,7 @@ func (Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
 		return tx.Audit(ctx, "Вход", "")
 	})
 	if errors.Is(err, errLoginRejected) {
-		return LoginResult{}, rejectLogin(ctx, actor)
+		return LoginResult{}, rejectLogin(ctx, s.db(), actor)
 	}
 	if err != nil {
 		return LoginResult{}, err
@@ -216,8 +226,8 @@ func (Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
 // rejectLogin фиксирует в аудите отклонённую попытку входа и возвращает 401.
 // Если запись в аудит завершилась ошибкой БД, возвращается нормализованная
 // через core.ToProblem ошибка БД.
-func rejectLogin(ctx context.Context, actor core.Actor) error {
-	if err := core.WriteAudit(ctx, core.DB, actor, "Вход отклонён", ""); err != nil {
+func rejectLogin(ctx context.Context, db *sql.DB, actor core.Actor) error {
+	if err := core.WriteAudit(ctx, db, actor, "Вход отклонён", ""); err != nil {
 		return core.ToProblem(err)
 	}
 	return core.Problem{Code: 401, Msg: "Проверьте логин, пароль и одноразовый код"}
@@ -225,8 +235,8 @@ func rejectLogin(ctx context.Context, actor core.Actor) error {
 
 // Logout удаляет сеанс по SHA-256 хешу токена token и записывает событие
 // «Выход» в аудит в одной транзакции core.InTx.
-func (Service) Logout(ctx context.Context, actor core.Actor, token string) error {
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+func (s Service) Logout(ctx context.Context, actor core.Actor, token string) error {
+	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token=$1", token); err != nil {
 			return err
 		}
@@ -239,12 +249,12 @@ func (Service) Logout(ctx context.Context, actor core.Actor, token string) error
 // учётных записей (пустой хеш) и при совпадении нового пароля с текущим возвращает 400.
 // В транзакции обновляет хеш с проверкой конкурентных изменений, отзывает все
 // прочие сеансы (кроме token) и записывает аудит «Смена пароля».
-func (Service) ChangePassword(ctx context.Context, actor core.Actor, token string, in PasswordInput) error {
+func (s Service) ChangePassword(ctx context.Context, actor core.Actor, token string, in PasswordInput) error {
 	if err := throttle("pass:"+actor.Login, false); err != nil {
 		return err
 	}
 	var hash, otp string
-	if err := core.DB.QueryRowContext(ctx, "SELECT pass,otp FROM staff WHERE login=$1", actor.Login).Scan(&hash, &otp); err != nil {
+	if err := s.db().QueryRowContext(ctx, "SELECT pass,otp FROM staff WHERE login=$1", actor.Login).Scan(&hash, &otp); err != nil {
 		return core.ToProblem(err)
 	}
 	if hash == "" {
@@ -263,7 +273,7 @@ func (Service) ChangePassword(ctx context.Context, actor core.Actor, token strin
 	if err != nil {
 		return err
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		r, err := tx.ExecContext(ctx, "UPDATE staff SET pass=$1 WHERE login=$2 AND pass=$3 AND otp=$4", updated, actor.Login, hash, otp)
 		if err != nil {
 			return err
@@ -283,13 +293,13 @@ func (Service) ChangePassword(ctx context.Context, actor core.Actor, token strin
 // код отключает её; при выключенной — проверяет секрет и код и сохраняет секрет.
 // В транзакции выполняет оптимистичное обновление staff, отзывает прочие сеансы
 // (кроме token) и записывает аудит «Настройка 2FA».
-func (Service) UpdateOTP(ctx context.Context, actor core.Actor, token string, in OTPInput) error {
+func (s Service) UpdateOTP(ctx context.Context, actor core.Actor, token string, in OTPInput) error {
 	if err := throttle("otp:"+actor.Login, false); err != nil {
 		return err
 	}
 	var hash, otp string
 	var directory bool
-	if err := core.DB.QueryRowContext(ctx, "SELECT pass,otp,directory FROM staff WHERE login=$1", actor.Login).Scan(&hash, &otp, &directory); err != nil {
+	if err := s.db().QueryRowContext(ctx, "SELECT pass,otp,directory FROM staff WHERE login=$1", actor.Login).Scan(&hash, &otp, &directory); err != nil {
 		return core.ToProblem(err)
 	}
 	if directory {
@@ -308,7 +318,7 @@ func (Service) UpdateOTP(ctx context.Context, actor core.Actor, token string, in
 	} else if otpStep(secret, in.Code) < 0 {
 		return core.Problem{Code: 400, Msg: "Проверьте код приложения"}
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		r, err := tx.ExecContext(ctx, "UPDATE staff SET otp=$1,last_otp=-1 WHERE login=$2 AND otp=$3 AND pass=$4 AND enabled", secret, actor.Login, otp, hash)
 		if err != nil {
 			return err
@@ -325,7 +335,7 @@ func (Service) UpdateOTP(ctx context.Context, actor core.Actor, token string, in
 
 // AdminOverview возвращает списки пользователей, ролей и активных сеансов,
 // а также признак настроенного LDAPS. Требует глобального права "users".
-func (Service) AdminOverview(ctx context.Context, actor core.Actor, token string) (AdminOverview, error) {
+func (s Service) AdminOverview(ctx context.Context, actor core.Actor, token string) (AdminOverview, error) {
 	if err := RequireGlobal(actor, "users"); err != nil {
 		return AdminOverview{}, err
 	}
@@ -335,7 +345,7 @@ func (Service) AdminOverview(ctx context.Context, actor core.Actor, token string
 		Sessions: []AdminSession{},
 		LDAP:     strings.HasPrefix(os.Getenv("LDAP_URL"), "ldaps://"),
 	}
-	err := selectRows(ctx, core.DB, "SELECT login,role,dept,enabled,directory,otp<>'' AS otp FROM staff ORDER BY login", nil, func(rows *sql.Rows) error {
+	err := selectRows(ctx, s.db(), "SELECT login,role,dept,enabled,directory,otp<>'' AS otp FROM staff ORDER BY login", nil, func(rows *sql.Rows) error {
 		var u AdminUser
 		if err := rows.Scan(&u.Login, &u.Role, &u.Dept, &u.Enabled, &u.Directory, &u.OTP); err != nil {
 			return err
@@ -346,7 +356,7 @@ func (Service) AdminOverview(ctx context.Context, actor core.Actor, token string
 	if err != nil {
 		return AdminOverview{}, core.ToProblem(err)
 	}
-	err = selectRows(ctx, core.DB, "SELECT name,rights FROM roles ORDER BY name", nil, func(rows *sql.Rows) error {
+	err = selectRows(ctx, s.db(), "SELECT name,rights FROM roles ORDER BY name", nil, func(rows *sql.Rows) error {
 		var r AdminRole
 		if err := rows.Scan(&r.Name, pq.Array(&r.Rights)); err != nil {
 			return err
@@ -357,7 +367,7 @@ func (Service) AdminOverview(ctx context.Context, actor core.Actor, token string
 	if err != nil {
 		return AdminOverview{}, core.ToProblem(err)
 	}
-	err = selectRows(ctx, core.DB, "SELECT left(token,20) as id,login,ip,created,seen,token=$1 AS self FROM sessions WHERE "+Live+" ORDER BY seen DESC", []any{token}, func(rows *sql.Rows) error {
+	err = selectRows(ctx, s.db(), "SELECT left(token,20) as id,login,ip,created,seen,token=$1 AS self FROM sessions WHERE "+Live+" ORDER BY seen DESC", []any{token}, func(rows *sql.Rows) error {
 		var s AdminSession
 		if err := rows.Scan(&s.ID, &s.Login, &s.IP, &s.Created, &s.Seen, &s.Self); err != nil {
 			return err
@@ -375,7 +385,7 @@ func (Service) AdminOverview(ctx context.Context, actor core.Actor, token string
 // Запрещает изменение роли «Администратор» и собственной роли актора (403),
 // проверяет допустимость прав (400). В транзакции сохраняет роль, отзывает сеансы
 // всех сотрудников с этой ролью и записывает аудит «Права роли».
-func (Service) SaveRole(ctx context.Context, actor core.Actor, in RoleInput) error {
+func (s Service) SaveRole(ctx context.Context, actor core.Actor, in RoleInput) error {
 	if err := RequireGlobal(actor, "users"); err != nil {
 		return err
 	}
@@ -388,7 +398,7 @@ func (Service) SaveRole(ctx context.Context, actor core.Actor, in RoleInput) err
 			return core.Problem{Code: 400, Msg: "Неизвестное право"}
 		}
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		stmt := "INSERT INTO roles VALUES ($1,$2)"
 		if in.Existing {
 			stmt = "UPDATE roles SET rights=$2 WHERE name=$1"
@@ -413,7 +423,7 @@ func (Service) SaveRole(ctx context.Context, actor core.Actor, in RoleInput) err
 // сериализует изменения advisory-блокировкой, при необходимости хеширует новый
 // пароль, сохраняет запись, отзывает её сеансы, проверяет наличие активного
 // администратора и записывает аудит «Учётная запись».
-func (Service) SaveUser(ctx context.Context, actor core.Actor, in UserInput) error {
+func (s Service) SaveUser(ctx context.Context, actor core.Actor, in UserInput) error {
 	if err := RequireGlobal(actor, "users"); err != nil {
 		return err
 	}
@@ -427,7 +437,7 @@ func (Service) SaveUser(ctx context.Context, actor core.Actor, in UserInput) err
 	if in.Dept != "" && in.Role == "Администратор" {
 		return core.Problem{Code: 400, Msg: "Администратору нужен доступ ко всем подразделениям"}
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(319127)"); err != nil {
 			return err
 		}
@@ -472,11 +482,11 @@ func (Service) SaveUser(ctx context.Context, actor core.Actor, in UserInput) err
 // RevokeSession завершает активный сеанс по первым 20 символам хеша токена
 // (sessionID) в транзакции с записью аудита «Завершение сеанса».
 // Требует глобального права "users".
-func (Service) RevokeSession(ctx context.Context, actor core.Actor, sessionID string) error {
+func (s Service) RevokeSession(ctx context.Context, actor core.Actor, sessionID string) error {
 	if err := RequireGlobal(actor, "users"); err != nil {
 		return err
 	}
-	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		var login string
 		if err := tx.QueryRowContext(ctx, "DELETE FROM sessions WHERE left(token,20)=$1 RETURNING login", sessionID).Scan(&login); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {

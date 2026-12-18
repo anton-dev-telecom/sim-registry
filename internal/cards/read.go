@@ -17,7 +17,17 @@ import (
 // и журнала аудита. Методы не зависят от HTTP: принимают контекст и актора,
 // возвращают типизированные результаты и ошибки (core.Problem либо
 // нормализованные через core.ToProblem ошибки БД).
-type Service struct{}
+type Service struct {
+	DB *sql.DB
+}
+
+// db возвращает пул БД сервиса или общий core.DB, если поле DB не задано.
+func (svc Service) db() *sql.DB {
+	if svc.DB != nil {
+		return svc.DB
+	}
+	return core.DB
+}
 
 // Filter описывает условие фильтрации по столбцу карточки (индекс 0..12).
 type Filter struct {
@@ -138,10 +148,10 @@ func Can(actor core.Actor, s string) bool {
 
 // Summary возвращает до 8 самых частых значений статуса, оператора и тарифа
 // в области видимости актора, а при наличии права "audit" — 6 последних событий аудита.
-func (Service) Summary(ctx context.Context, actor core.Actor) (Summary, error) {
+func (svc Service) Summary(ctx context.Context, actor core.Actor) (Summary, error) {
 	s := " FROM phone_numbers WHERE NOT removed AND ($1='' OR dept=$1)"
 	group := func(col string) ([]LabelCount, error) {
-		return selectRows(ctx, "SELECT "+col+" AS label,count(*) AS n"+s+" GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 8", []any{actor.Dept}, func(rows *sql.Rows) (LabelCount, error) {
+		return selectRows(ctx, svc.db(), "SELECT "+col+" AS label,count(*) AS n"+s+" GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 8", []any{actor.Dept}, func(rows *sql.Rows) (LabelCount, error) {
 			var v LabelCount
 			err := rows.Scan(&v.Label, &v.N)
 			return v, err
@@ -161,7 +171,7 @@ func (Service) Summary(ctx context.Context, actor core.Actor) (Summary, error) {
 	}
 	out := Summary{Status: status, Carriers: carriers, Tariffs: tariffs}
 	if Can(actor, "audit") {
-		out.Events, err = selectRows(ctx, "SELECT at,actor,action,detail FROM audit_log WHERE ($1='' OR dept=$1) ORDER BY id DESC LIMIT 6", []any{actor.Dept}, func(rows *sql.Rows) (SummaryEvent, error) {
+		out.Events, err = selectRows(ctx, svc.db(), "SELECT at,actor,action,detail FROM audit_log WHERE ($1='' OR dept=$1) ORDER BY id DESC LIMIT 6", []any{actor.Dept}, func(rows *sql.Rows) (SummaryEvent, error) {
 			var v SummaryEvent
 			err := rows.Scan(&v.At, &v.Actor, &v.Action, &v.Detail)
 			return v, err
@@ -176,12 +186,12 @@ func (Service) Summary(ctx context.Context, actor core.Actor) (Summary, error) {
 // Values возвращает до 200 различных значений столбца col (0..12) в области
 // видимости актора, совпадающих с query без учёта регистра.
 // При col вне 0..12 возвращает ошибку 400 «Неизвестный столбец».
-func (Service) Values(ctx context.Context, actor core.Actor, col int, query string) ([]ValueOption, error) {
+func (svc Service) Values(ctx context.Context, actor core.Actor, col int, query string) ([]ValueOption, error) {
 	c, err := column(col)
 	if err != nil {
 		return nil, err
 	}
-	return selectRows(ctx, "SELECT DISTINCT coalesce("+c+",'') AS v FROM phone_numbers WHERE NOT removed AND ($1='' OR dept=$1) AND coalesce("+c+",'') ILIKE $2 ORDER BY 1 LIMIT 200", []any{actor.Dept, "%" + like(query) + "%"}, func(rows *sql.Rows) (ValueOption, error) {
+	return selectRows(ctx, svc.db(), "SELECT DISTINCT coalesce("+c+",'') AS v FROM phone_numbers WHERE NOT removed AND ($1='' OR dept=$1) AND coalesce("+c+",'') ILIKE $2 ORDER BY 1 LIMIT 200", []any{actor.Dept, "%" + like(query) + "%"}, func(rows *sql.Rows) (ValueOption, error) {
 		var v ValueOption
 		err := rows.Scan(&v.V)
 		return v, err
@@ -191,7 +201,7 @@ func (Service) Values(ctx context.Context, actor core.Actor, col int, query stri
 // Query возвращает страницу карточек и общее число записей по условиям s
 // в области видимости актора. Некорректные размер и номер страницы
 // нормализуются (size 1..200, иначе 50; page 0..200000, иначе 0).
-func (Service) Query(ctx context.Context, actor core.Actor, s Search) (CardPage, error) {
+func (svc Service) Query(ctx context.Context, actor core.Actor, s Search) (CardPage, error) {
 	s = normalizeSearch(s)
 	w, o, args, err := criteria(actor.Dept, s)
 	if err != nil {
@@ -199,11 +209,11 @@ func (Service) Query(ctx context.Context, actor core.Actor, s Search) (CardPage,
 	}
 	stmt := " FROM phone_numbers WHERE " + w
 	var total int64
-	if err := core.DB.QueryRowContext(ctx, "SELECT count(*)"+stmt, args...).Scan(&total); err != nil {
+	if err := svc.db().QueryRowContext(ctx, "SELECT count(*)"+stmt, args...).Scan(&total); err != nil {
 		return CardPage{}, core.ToProblem(err)
 	}
 	limit := fmt.Sprintf(" LIMIT %d OFFSET %d", s.Size, s.Page*s.Size)
-	items, err := selectCards(ctx, "SELECT id,version,vals"+stmt+" ORDER BY "+o+limit, args)
+	items, err := selectCards(ctx, svc.db(), "SELECT id,version,vals"+stmt+" ORDER BY "+o+limit, args)
 	if err != nil {
 		return CardPage{}, err
 	}
@@ -213,7 +223,7 @@ func (Service) Query(ctx context.Context, actor core.Actor, s Search) (CardPage,
 // Export возвращает до 100 000 карточек по условиям s для выгрузки в Excel
 // и записывает событие «Экспорт Excel» в аудит. Требует право "export" (403),
 // при числе совпадений больше 100 000 возвращает 400 «Уточните фильтр до 100 000 строк».
-func (Service) Export(ctx context.Context, actor core.Actor, s Search) ([]Card, error) {
+func (svc Service) Export(ctx context.Context, actor core.Actor, s Search) ([]Card, error) {
 	if !Can(actor, "export") {
 		return nil, core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
@@ -224,17 +234,17 @@ func (Service) Export(ctx context.Context, actor core.Actor, s Search) ([]Card, 
 	}
 	stmt := " FROM phone_numbers WHERE " + w
 	var total int64
-	if err := core.DB.QueryRowContext(ctx, "SELECT count(*)"+stmt, args...).Scan(&total); err != nil {
+	if err := svc.db().QueryRowContext(ctx, "SELECT count(*)"+stmt, args...).Scan(&total); err != nil {
 		return nil, core.ToProblem(err)
 	}
 	if total > 100000 {
 		return nil, core.Problem{Code: 400, Msg: "Уточните фильтр до 100 000 строк"}
 	}
-	items, err := selectCards(ctx, "SELECT id,version,vals"+stmt+" ORDER BY "+o+" LIMIT 100000", args)
+	items, err := selectCards(ctx, svc.db(), "SELECT id,version,vals"+stmt+" ORDER BY "+o+" LIMIT 100000", args)
 	if err != nil {
 		return nil, err
 	}
-	if err := core.WriteAudit(ctx, core.DB, actor, "Экспорт Excel", fmt.Sprint(len(items))); err != nil {
+	if err := core.WriteAudit(ctx, svc.db(), actor, "Экспорт Excel", fmt.Sprint(len(items))); err != nil {
 		return nil, core.ToProblem(err)
 	}
 	return items, nil
@@ -244,15 +254,15 @@ func (Service) Export(ctx context.Context, actor core.Actor, s Search) ([]Card, 
 // отсутствии или чужом подразделении) и возвращает историю привязок SIM,
 // а при наличии права "audit" — события аудита с маскированием previous
 // для записей, где карточка находилась в другом подразделении.
-func (Service) History(ctx context.Context, actor core.Actor, id int64) (History, error) {
+func (svc Service) History(ctx context.Context, actor core.Actor, id int64) (History, error) {
 	var ok bool
-	if err := core.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM phone_numbers WHERE id=$1 AND NOT removed AND ($2='' OR dept=$2))", id, actor.Dept).Scan(&ok); err != nil {
+	if err := svc.db().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM phone_numbers WHERE id=$1 AND NOT removed AND ($2='' OR dept=$2))", id, actor.Dept).Scan(&ok); err != nil {
 		return History{}, core.ToProblem(err)
 	}
 	if !ok {
 		return History{}, core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
-	assignments, err := selectRows(ctx, "SELECT phone,icc,assigned,released,actor FROM sim_assignments WHERE number_id=$1 AND ($2='' OR dept=$2) ORDER BY id DESC", []any{id, actor.Dept}, func(rows *sql.Rows) (Assignment, error) {
+	assignments, err := selectRows(ctx, svc.db(), "SELECT phone,icc,assigned,released,actor FROM sim_assignments WHERE number_id=$1 AND ($2='' OR dept=$2) ORDER BY id DESC", []any{id, actor.Dept}, func(rows *sql.Rows) (Assignment, error) {
 		var v Assignment
 		err := rows.Scan(&v.Phone, &v.ICC, &v.Assigned, &v.Released, &v.Actor)
 		return v, err
@@ -262,7 +272,7 @@ func (Service) History(ctx context.Context, actor core.Actor, id int64) (History
 	}
 	out := History{Assignments: assignments}
 	if Can(actor, "audit") {
-		out.Events, err = selectRows(ctx, "SELECT at,actor,action,CASE WHEN $2='' OR previous[12]=$2 THEN previous END AS previous,current_vals FROM audit_log WHERE number_id=$1 AND ($2='' OR dept=$2) ORDER BY id DESC", []any{id, actor.Dept}, func(rows *sql.Rows) (HistoryEvent, error) {
+		out.Events, err = selectRows(ctx, svc.db(), "SELECT at,actor,action,CASE WHEN $2='' OR previous[12]=$2 THEN previous END AS previous,current_vals FROM audit_log WHERE number_id=$1 AND ($2='' OR dept=$2) ORDER BY id DESC", []any{id, actor.Dept}, func(rows *sql.Rows) (HistoryEvent, error) {
 			var v HistoryEvent
 			var prev, cur []string
 			if err := rows.Scan(&v.At, &v.Actor, &v.Action, pq.Array(&prev), pq.Array(&cur)); err != nil {
@@ -283,14 +293,14 @@ func (Service) History(ctx context.Context, actor core.Actor, id int64) (History
 // проверки продолжения) в области видимости актора с фильтром подстроки query.
 // Требует право "audit" (403); отрицательный номер страницы заменяется на 0.
 // Прежние значения вне подразделения актора маскируются (previous = null).
-func (Service) Audit(ctx context.Context, actor core.Actor, page int, query string) ([]AuditEntry, error) {
+func (svc Service) Audit(ctx context.Context, actor core.Actor, page int, query string) ([]AuditEntry, error) {
 	if !Can(actor, "audit") {
 		return nil, core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
 	if page < 0 {
 		page = 0
 	}
-	return selectRows(ctx, "SELECT id,at,actor,ip,action,detail,previous,current_vals,batch FROM (SELECT id,at,actor,ip,action,detail,dept,CASE WHEN $1='' OR previous[12]=$1 THEN previous END AS previous,current_vals,batch FROM audit_log) scoped WHERE ($1='' OR dept=$1) AND ($2='%%' OR concat_ws(' ',actor,ip,action,detail,previous,current_vals) ILIKE $2) ORDER BY id DESC LIMIT 51 OFFSET $3", []any{actor.Dept, "%" + like(query) + "%", page * 50}, func(rows *sql.Rows) (AuditEntry, error) {
+	return selectRows(ctx, svc.db(), "SELECT id,at,actor,ip,action,detail,previous,current_vals,batch FROM (SELECT id,at,actor,ip,action,detail,dept,CASE WHEN $1='' OR previous[12]=$1 THEN previous END AS previous,current_vals,batch FROM audit_log) scoped WHERE ($1='' OR dept=$1) AND ($2='%%' OR concat_ws(' ',actor,ip,action,detail,previous,current_vals) ILIKE $2) ORDER BY id DESC LIMIT 51 OFFSET $3", []any{actor.Dept, "%" + like(query) + "%", page * 50}, func(rows *sql.Rows) (AuditEntry, error) {
 		var v AuditEntry
 		var prev, cur []string
 		if err := rows.Scan(&v.ID, &v.At, &v.Actor, &v.IP, &v.Action, &v.Detail, pq.Array(&prev), pq.Array(&cur), &v.Batch); err != nil {
@@ -305,7 +315,7 @@ func (Service) Audit(ctx context.Context, actor core.Actor, page int, query stri
 // Catalog возвращает списки значений справочников (операторы, тарифы, места,
 // подразделения, устройства). Для актора с подразделением возвращаются только
 // значения, реально используемые в неудалённых карточках его подразделения.
-func (Service) Catalog(ctx context.Context, actor core.Actor) (Catalog, error) {
+func (svc Service) Catalog(ctx context.Context, actor core.Actor) (Catalog, error) {
 	out := make(Catalog, len(directories))
 	for i, t := range directories {
 		query := "SELECT name FROM " + t + " WHERE name<>'' ORDER BY 1"
@@ -314,7 +324,7 @@ func (Service) Catalog(ctx context.Context, actor core.Actor) (Catalog, error) {
 			query = "SELECT DISTINCT " + cols[i] + " AS name FROM phone_numbers WHERE dept=$1 AND NOT removed AND " + cols[i] + "<>'' ORDER BY 1"
 			args = []any{actor.Dept}
 		}
-		list, err := selectRows(ctx, query, args, func(rows *sql.Rows) (CatalogItem, error) {
+		list, err := selectRows(ctx, svc.db(), query, args, func(rows *sql.Rows) (CatalogItem, error) {
 			var v CatalogItem
 			err := rows.Scan(&v.Name)
 			return v, err
@@ -430,8 +440,8 @@ func criteria(dept string, s Search) (string, string, []any, error) {
 
 // selectCards выполняет запрос выборки карточек (id, version, vals) и возвращает
 // не-nil срез карточек, нормализуя ошибки БД через core.ToProblem.
-func selectCards(ctx context.Context, query string, args []any) ([]Card, error) {
-	return selectRows(ctx, query, args, func(rows *sql.Rows) (Card, error) {
+func selectCards(ctx context.Context, db *sql.DB, query string, args []any) ([]Card, error) {
+	return selectRows(ctx, db, query, args, func(rows *sql.Rows) (Card, error) {
 		var c Card
 		var a []string
 		if err := rows.Scan(&c.ID, &c.Version, pq.Array(&a)); err != nil {
@@ -442,11 +452,11 @@ func selectCards(ctx context.Context, query string, args []any) ([]Card, error) 
 	})
 }
 
-// selectRows выполняет запрос через core.DB, вызывает scan для каждой строки
+// selectRows выполняет запрос через db, вызывает scan для каждой строки
 // и возвращает не-nil срез результатов (пустой срез, если строк нет).
 // Ошибки запроса, сканирования и обхода строк нормализуются через core.ToProblem.
-func selectRows[T any](ctx context.Context, query string, args []any, scan func(*sql.Rows) (T, error)) ([]T, error) {
-	rows, err := core.DB.QueryContext(ctx, query, args...)
+func selectRows[T any](ctx context.Context, db *sql.DB, query string, args []any, scan func(*sql.Rows) (T, error)) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, core.ToProblem(err)
 	}

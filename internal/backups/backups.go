@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
@@ -47,7 +48,17 @@ type SystemStatus struct {
 // Service реализует доменные операции резервного копирования и системного
 // статуса. Методы не зависят от HTTP: принимают контекст и актора, возвращают
 // типизированный результат и ошибку core.Problem либо нормализованную ошибку.
-type Service struct{}
+type Service struct {
+	DB *sql.DB
+}
+
+// db возвращает пул БД сервиса или общий core.DB, если поле DB не задано.
+func (svc Service) db() *sql.DB {
+	if svc.DB != nil {
+		return svc.DB
+	}
+	return core.DB
+}
 
 // backupDir returns BACKUP_DIR or "backups" when unset.
 func backupDir() string { return config.Env("BACKUP_DIR", "backups") }
@@ -59,18 +70,23 @@ func RequireBackupRight(actor core.Actor) error {
 	return auth.RequireGlobal(actor, "backup")
 }
 
-// CreateBackup создаёт резервную копию pg_dump в формате custom в backupDir под
+// CreateBackup создаёт резервную копию через CreateBackupWithDB и core.DB.
+func CreateBackup(ctx context.Context, actor, ip string) (string, error) {
+	return CreateBackupWithDB(ctx, core.DB, actor, ip)
+}
+
+// CreateBackupWithDB создаёт резервную копию pg_dump в формате custom в backupDir под
 // неблокирующей процессной блокировкой. Пишет во временный .tmp-файл с
 // таймаутом 4 минуты (исключая данные sessions и previews), атомарно
 // переименовывает его в SIM-<timestamp>-<random>.dump и записывает событие в
-// audit_log от имени actor/ip.
+// audit_log через db от имени actor/ip.
 //
 // Возвращает имя файла либо ошибку: 400 «Уже создаётся копия. Повторите позже»
 // при занятой блокировке, 400 с сообщением о pg_dump при сбое команды и
 // нормализованную через core.ToProblem ошибку ФС/БД (500 без деталей) в
 // остальных случаях. Используется HTTP-путём (Service.Backup, imports.Apply)
 // и паникующей обёрткой MakeBackup для CLI/планировщика.
-func CreateBackup(ctx context.Context, actor, ip string) (string, error) {
+func CreateBackupWithDB(ctx context.Context, db *sql.DB, actor, ip string) (string, error) {
 	if !backupLock.TryLock() {
 		return "", core.Problem{Code: 400, Msg: "Уже создаётся копия. Повторите позже"}
 	}
@@ -95,7 +111,7 @@ func CreateBackup(ctx context.Context, actor, ip string) (string, error) {
 	if err := os.Rename(path+".tmp", path); err != nil {
 		return "", core.ToProblem(err)
 	}
-	if _, err := core.DB.ExecContext(ctx, "INSERT INTO audit_log(actor,ip,action,detail) VALUES($1,$2,'Резервная копия',$3)", actor, ip, name); err != nil {
+	if _, err := db.ExecContext(ctx, "INSERT INTO audit_log(actor,ip,action,detail) VALUES($1,$2,'Резервная копия',$3)", actor, ip, name); err != nil {
 		return "", core.ToProblem(err)
 	}
 	return name, nil
@@ -117,11 +133,11 @@ func MakeBackup(actor, ip string) string {
 // Backup создаёт немедленную резервную копию от имени actor и возвращает её
 // имя. Требует глобальное право "backup" (403 без обращения к БД) и возвращает
 // ошибки через error без записи HTTP-ответа.
-func (Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, error) {
+func (svc Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, error) {
 	if err := RequireBackupRight(actor); err != nil {
 		return BackupResult{}, err
 	}
-	name, err := CreateBackup(ctx, actor.Login, actor.IP)
+	name, err := CreateBackupWithDB(ctx, svc.db(), actor.Login, actor.IP)
 	if err != nil {
 		return BackupResult{}, err
 	}
@@ -134,7 +150,7 @@ func (Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, erro
 // секунд и число открытых соединений пула. Требует глобальное право "backup"
 // (403 без обращения к БД); ошибки БД и файловой системы нормализуются через
 // core.ToProblem без раскрытия деталей.
-func (Service) System(ctx context.Context, actor core.Actor) (SystemStatus, error) {
+func (svc Service) System(ctx context.Context, actor core.Actor) (SystemStatus, error) {
 	if err := RequireBackupRight(actor); err != nil {
 		return SystemStatus{}, err
 	}
@@ -142,7 +158,7 @@ func (Service) System(ctx context.Context, actor core.Actor) (SystemStatus, erro
 		ctx = context.Background()
 	}
 	var status SystemStatus
-	if err := core.DB.QueryRowContext(ctx, "SELECT current_setting('server_version'),pg_database_size(current_database())").Scan(&status.Version, &status.Size); err != nil {
+	if err := svc.db().QueryRowContext(ctx, "SELECT current_setting('server_version'),pg_database_size(current_database())").Scan(&status.Version, &status.Size); err != nil {
 		return SystemStatus{}, core.ToProblem(err)
 	}
 	copies := []Copy{}
@@ -165,7 +181,7 @@ func (Service) System(ctx context.Context, actor core.Actor) (SystemStatus, erro
 	status.Requests = core.Calls.Load()
 	status.Errors = core.Failures.Load()
 	status.Uptime = fmt.Sprint(time.Since(core.Opened).Round(time.Second))
-	status.Pool = core.DB.Stats().OpenConnections
+	status.Pool = svc.db().Stats().OpenConnections
 	return status, nil
 }
 

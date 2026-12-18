@@ -42,22 +42,30 @@ func HashToken(raw string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
 }
 
-// LoadActor загружает актора по SHA-256 хешу токена сеанса: обновляет
-// sessions.seen для активного сеанса (условие Live), проверяет, что учётная
-// запись сотрудника включена, и заполняет Login, Role, Dept, Rights и OTP,
-// а также Min из PASS_MIN (по умолчанию 12). Поле IP не заполняется — его
-// задаёт HTTP-слой из адреса клиента.
+// LoadActor загружает актора через LoadActorWithDB и общий core.DB.
+// Подробное описание поведения находится у LoadActorWithDB.
+func LoadActor(ctx context.Context, token string) (core.Actor, error) {
+	return LoadActorWithDB(ctx, core.DB, token)
+}
+
+// LoadActorWithDB загружает актора по SHA-256 хешу токена сеанса через
+// переданный пул БД: обновляет sessions.seen для активного сеанса (условие
+// Live), проверяет, что учётная запись сотрудника включена, и заполняет Login,
+// Role, Dept, Rights и OTP, а также Min из PASS_MIN (по умолчанию 12). Поле IP
+// не заполняется — его задаёт HTTP-слой из адреса клиента.
 //
 // При пустом токене или отсутствии/истечении сеанса возвращает
 // core.Problem{Code: 401, Msg: "Сеанс завершён"}. Остальные ошибки БД
 // нормализуются через core.ToProblem без раскрытия внутренних деталей.
-func LoadActor(ctx context.Context, token string) (core.Actor, error) {
-	return loadActor(ctx, querySessionRow, token)
+func LoadActorWithDB(ctx context.Context, db *sql.DB, token string) (core.Actor, error) {
+	return loadActor(ctx, querySessionRow(db), token)
 }
 
-// querySessionRow выполняет запрос через core.DB, адаптируя *sql.Row к rowScanner.
-func querySessionRow(ctx context.Context, query string, args ...any) rowScanner {
-	return core.DB.QueryRowContext(ctx, query, args...)
+// querySessionRow выполняет запрос через db, адаптируя *sql.Row к rowScanner.
+func querySessionRow(db *sql.DB) queryRowFunc {
+	return func(ctx context.Context, query string, args ...any) rowScanner {
+		return db.QueryRowContext(ctx, query, args...)
+	}
 }
 
 // loadActor выполняет запрос сеанса через queryRow и преобразует результат в core.Actor.
