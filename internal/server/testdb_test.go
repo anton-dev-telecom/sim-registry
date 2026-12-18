@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,15 +14,53 @@ import (
 	"registry3/internal/core"
 )
 
+// stubCall записывает SQL-запрос и позиционные аргументы, полученные стабом БД.
+type stubCall struct {
+	query string
+	args  []any
+}
+
 // stubDBConfig настраивает ответы и счётчики тестового драйвера database/sql.
 type stubDBConfig struct {
-	pingErr   error
-	queryErr  error
-	queryRows [][]driver.Value
-	execErr   error
-	beginErr  error
-	rollbacks atomic.Int64
-	commits   atomic.Int64
+	pingErr          error
+	queryErr         error
+	queryRows        [][]driver.Value
+	queryRowsByMatch map[string][][]driver.Value
+	execErr          error
+	beginErr         error
+	mu               sync.Mutex
+	queries          []stubCall
+	execs            []stubCall
+	rollbacks        atomic.Int64
+	commits          atomic.Int64
+}
+
+// recordQuery сохраняет вызов QueryContext в потокобезопасном журнале.
+func (c *stubDBConfig) recordQuery(query string, args []driver.NamedValue) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.queries = append(c.queries, stubCall{query: query, args: positionalArgs(args)})
+}
+
+// recordExec сохраняет вызов ExecContext в потокобезопасном журнале.
+func (c *stubDBConfig) recordExec(query string, args []driver.NamedValue) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.execs = append(c.execs, stubCall{query: query, args: positionalArgs(args)})
+}
+
+// recordedQueries возвращает копию журнала запросов QueryContext.
+func (c *stubDBConfig) recordedQueries() []stubCall {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]stubCall(nil), c.queries...)
+}
+
+// recordedExecs возвращает копию журнала запросов ExecContext.
+func (c *stubDBConfig) recordedExecs() []stubCall {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]stubCall(nil), c.execs...)
 }
 
 var (
@@ -67,16 +106,25 @@ func (c *stubConn) Begin() (driver.Tx, error) {
 // Ping возвращает настроенную ошибку проверки доступности БД.
 func (c *stubConn) Ping(_ context.Context) error { return c.cfg.pingErr }
 
-// QueryContext возвращает настроенные строки или ошибку запроса.
-func (c *stubConn) QueryContext(_ context.Context, _ string, _ []driver.NamedValue) (driver.Rows, error) {
+// QueryContext записывает запрос и возвращает настроенные строки или ошибку запроса.
+func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	c.cfg.recordQuery(query, args)
 	if c.cfg.queryErr != nil {
 		return nil, c.cfg.queryErr
 	}
-	return &stubRows{rows: c.cfg.queryRows}, nil
+	rows := c.cfg.queryRows
+	for match, matchedRows := range c.cfg.queryRowsByMatch {
+		if strings.Contains(query, match) {
+			rows = matchedRows
+			break
+		}
+	}
+	return &stubRows{rows: rows}, nil
 }
 
-// ExecContext возвращает настроенную ошибку или результат с одной затронутой строкой.
-func (c *stubConn) ExecContext(_ context.Context, _ string, _ []driver.NamedValue) (driver.Result, error) {
+// ExecContext записывает запрос и возвращает настроенную ошибку или результат с одной затронутой строкой.
+func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	c.cfg.recordExec(query, args)
 	if c.cfg.execErr != nil {
 		return nil, c.cfg.execErr
 	}
@@ -122,15 +170,24 @@ func (tx *stubTx) Rollback() error {
 	return nil
 }
 
-// stubRows — тестовый набор строк с пятью колонками (под запрос auth.Auth).
+// stubRows — тестовый набор строк для запросов сеанса и входа.
 type stubRows struct {
 	rows [][]driver.Value
 	pos  int
 }
 
-// Columns возвращает имена пяти колонок выборки сеанса.
+// Columns возвращает имена колонок по числу колонок первой строки (по умолчанию
+// пять колонок выборки сеанса auth.LoadActor).
 func (r *stubRows) Columns() []string {
-	return []string{"login", "role", "dept", "rights", "otp"}
+	n := 5
+	if len(r.rows) > 0 && len(r.rows[0]) > 0 {
+		n = len(r.rows[0])
+	}
+	cols := make([]string, n)
+	for i := range cols {
+		cols[i] = fmt.Sprintf("col%d", i)
+	}
+	return cols
 }
 
 // Close закрывает набор строк (без побочных эффектов).
@@ -151,6 +208,15 @@ func namedValues(args []driver.Value) []driver.NamedValue {
 	out := make([]driver.NamedValue, len(args))
 	for i, v := range args {
 		out[i] = driver.NamedValue{Ordinal: i + 1, Value: v}
+	}
+	return out
+}
+
+// positionalArgs извлекает значения аргументов из NamedValue в порядке следования.
+func positionalArgs(args []driver.NamedValue) []any {
+	out := make([]any, len(args))
+	for i, a := range args {
+		out[i] = a.Value
 	}
 	return out
 }

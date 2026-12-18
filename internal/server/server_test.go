@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"registry3/internal/auth"
 	"registry3/internal/core"
 	"registry3/internal/httpapi"
 )
@@ -310,8 +311,8 @@ func TestAPIRouteDispatch(t *testing.T) {
 }
 
 // TestAPIAuthenticationFlow проверяет текущий поток аутентификации: защищённые
-// маршруты вызывают auth.Auth (401 без сеанса), GET /api/me возвращает JSON
-// актора при активном сеансе, а POST /api/login не требует сеанса.
+// маршруты проходят через middleware requireAuth (401 без сеанса), GET /api/me
+// возвращает JSON актора при активном сеансе, а POST /api/login не требует сеанса.
 func TestAPIAuthenticationFlow(t *testing.T) {
 	t.Run("protected routes require session", func(t *testing.T) {
 		useStubDB(t, &stubDBConfig{})
@@ -342,9 +343,10 @@ func TestAPIAuthenticationFlow(t *testing.T) {
 	})
 
 	t.Run("me returns actor JSON", func(t *testing.T) {
-		useStubDB(t, &stubDBConfig{
+		cfg := &stubDBConfig{
 			queryRows: [][]driver.Value{{"admin", "Администратор", "", "{*}", false}},
-		})
+		}
+		useStubDB(t, cfg)
 		t.Setenv("PASS_MIN", "14")
 		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
 		req.RemoteAddr = "203.0.113.10:4567"
@@ -367,6 +369,10 @@ func TestAPIAuthenticationFlow(t *testing.T) {
 		rights, ok := got["Rights"].([]any)
 		if !ok || len(rights) != 1 || rights[0] != "*" {
 			t.Fatalf("Rights = %v", got["Rights"])
+		}
+		queries := cfg.recordedQueries()
+		if len(queries) != 1 || len(queries[0].args) != 1 || queries[0].args[0] != auth.HashToken("session-token") {
+			t.Fatalf("session query = %+v, want hashed cookie token", queries)
 		}
 	})
 }

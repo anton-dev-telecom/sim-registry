@@ -21,7 +21,7 @@ type apiRoute struct {
 }
 
 // apiRoutes возвращает полную таблицу маршрутов /api/. Только POST /api/login
-// не требует сеанса; остальные маршруты проходят через auth.Auth.
+// не требует сеанса; остальные маршруты оборачиваются в middleware requireAuth.
 func apiRoutes() []apiRoute {
 	return []apiRoute{
 		{method: http.MethodPost, path: "/api/login", handler: auth.Login, auth: false},
@@ -66,7 +66,11 @@ func newMux(assets fs.FS, routes []apiRoute) *http.ServeMux {
 	mux.HandleFunc("GET /metrics", metrics)
 	mux.Handle("GET /openapi.yaml", openAPI(assets))
 	for _, route := range routes {
-		mux.Handle(route.method+" "+route.path, apiMiddleware(adaptLegacy(route.handler, route.auth)))
+		h := adaptLegacy(route.handler)
+		if route.auth {
+			h = requireAuth(auth.LoadActor)(h)
+		}
+		mux.Handle(route.method+" "+route.path, apiMiddleware(h))
 	}
 	registerStatic(mux, assets)
 	return mux

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"registry3/internal/auth"
 	"registry3/internal/config"
 	"registry3/internal/core"
 	"registry3/internal/httpapi"
@@ -14,6 +15,13 @@ import (
 
 // clientIPKey — тип ключа контекста запроса для хранения определённого IP клиента.
 type clientIPKey struct{}
+
+// actorKey — тип ключа контекста запроса для хранения аутентифицированного актора.
+type actorKey struct{}
+
+// ActorLoader загружает актора по контексту запроса и SHA-256 хешу токена сеанса.
+// Реализацией по умолчанию является auth.LoadActor; в тестах подменяется заглушкой.
+type ActorLoader func(ctx context.Context, token string) (core.Actor, error)
 
 // apiMiddleware собирает цепочку middleware для маршрутов /api/: подсчёт
 // запросов и ошибок, восстановление после паник с маппингом core/pq, определение
@@ -40,6 +48,41 @@ func countRequests(next http.Handler) http.Handler {
 			core.Failures.Add(1)
 		}
 	})
+}
+
+// requireAuth возвращает middleware аутентификации для защищённых маршрутов /api/.
+// Извлекает хеш токена из cookie sim3, вызывает load и сохраняет полученного
+// актора с IP клиента в контексте запроса (contextWithActor).
+//
+// При ошибке загрузки следующий обработчик не вызывается, а ошибка преобразуется
+// через httpapi.Adapter с маппером core.MapError в прежний text/plain ответ
+// (401 «Сеанс завершён» для отсутствующего/истёкшего сеанса, 500 для сбоев БД).
+// Должно выполняться внутри apiMiddleware (после withClientIP и проверки X-Registry).
+func requireAuth(load ActorLoader) httpapi.Middleware {
+	return func(next http.Handler) http.Handler {
+		return httpapi.Adapter(func(w http.ResponseWriter, r *http.Request) error {
+			actor, err := load(r.Context(), auth.TokenFromRequest(r))
+			if err != nil {
+				return err
+			}
+			actor.IP = clientIP(r)
+			next.ServeHTTP(w, r.WithContext(contextWithActor(r.Context(), actor)))
+			return nil
+		}, httpapi.WithErrorMapper(core.MapError))
+	}
+}
+
+// contextWithActor сохраняет актора в контексте запроса и возвращает новый контекст.
+func contextWithActor(ctx context.Context, actor core.Actor) context.Context {
+	return context.WithValue(ctx, actorKey{}, actor)
+}
+
+// actorFromContext извлекает актора, сохранённого middleware requireAuth, из
+// контекста запроса. Второе возвращаемое значение равно false, если актор в
+// контексте отсутствует (например, на публичных маршрутах или в тестах без requireAuth).
+func actorFromContext(ctx context.Context) (core.Actor, bool) {
+	actor, ok := ctx.Value(actorKey{}).(core.Actor)
+	return actor, ok
 }
 
 // withClientIP возвращает middleware, которое определяет IP клиента через

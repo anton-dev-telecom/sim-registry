@@ -14,12 +14,9 @@ import (
 	"registry3/internal/core"
 )
 
-// TestDigestAndPassword covers SHA-256 token hashing and Argon2id password
-// verification, including wrong passwords and malformed hashes.
-func TestDigestAndPassword(t *testing.T) {
-	if got := digest("abc"); len(got) != 64 {
-		t.Fatalf("digest length = %d", len(got))
-	}
+// TestPasswordAndVerify covers Argon2id password hashing and verification,
+// including wrong passwords and malformed hashes.
+func TestPasswordAndVerify(t *testing.T) {
 	hash := password("secret", "salt")
 	if verify("secret", hash) != true {
 		t.Fatal("valid password rejected")

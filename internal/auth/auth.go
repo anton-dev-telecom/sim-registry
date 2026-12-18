@@ -4,7 +4,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base32"
@@ -27,9 +26,6 @@ import (
 	"registry3/internal/config"
 	"registry3/internal/core"
 )
-
-// digest returns the lowercase hex-encoded SHA-256 sum of s.
-func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 
 // password derives an Argon2id hash of s with the given salt, formatted as
 // "a2$<salt>$<base64>".
@@ -226,27 +222,13 @@ func Login(q *core.Req) {
 		core.Check(e)
 	}
 	token := rand.Text()
-	_, e = q.Tx.Exec("INSERT INTO sessions(token,login,ip) VALUES($1,$2,$3)", digest(token), q.Login, q.IP)
+	_, e = q.Tx.Exec("INSERT INTO sessions(token,login,ip) VALUES($1,$2,$3)", HashToken(token), q.Login, q.IP)
 	core.Check(e)
 	q.Audit("Вход", "")
 	q.Commit()
 	throttle(k, true)
-	http.SetCookie(q.W, &http.Cookie{Name: "sim3", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(q.W, &http.Cookie{Name: CookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	q.Send(core.M{"success": true})
-}
-
-const Live = "seen>now()-interval '30 min' AND created>now()-interval '12 hours'"
-
-// Auth resolves the sim3 session cookie into q.Actor, updates sessions.seen
-// for live sessions, and sets q.Min from PASS_MIN. Panics with 401
-// ("Сеанс завершён") when the session is missing or expired.
-func Auth(q *core.Req) {
-	q.Min = config.Num("PASS_MIN", 12)
-	e := core.DB.QueryRow("WITH s AS (UPDATE sessions SET seen=now() WHERE token=$1 AND "+Live+" RETURNING login) SELECT u.login,u.role,u.dept,r.rights,u.otp<>'' FROM s JOIN staff u USING(login) JOIN roles r ON r.name=u.role WHERE u.enabled", q.Token()).Scan(&q.Login, &q.Role, &q.Dept, pq.Array(&q.Rights), &q.OTP)
-	if e == sql.ErrNoRows {
-		panic(core.Problem{Code: 401, Msg: "Сеанс завершён"})
-	}
-	core.Check(e)
 }
 
 // Logout deletes the current session, writes an audit entry, expires the sim3
@@ -255,7 +237,7 @@ func Logout(q *core.Req) {
 	_, e := core.DB.Exec("DELETE FROM sessions WHERE token=$1", q.Token())
 	core.Check(e)
 	q.Audit("Выход", "")
-	http.SetCookie(q.W, &http.Cookie{Name: "sim3", MaxAge: -1, Path: "/", HttpOnly: true})
+	http.SetCookie(q.W, &http.Cookie{Name: CookieName, MaxAge: -1, Path: "/", HttpOnly: true})
 	q.Send(core.M{})
 }
 

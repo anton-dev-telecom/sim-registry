@@ -2,9 +2,9 @@ package server
 
 import (
 	"context"
-	"database/sql/driver"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"registry3/internal/core"
@@ -12,18 +12,20 @@ import (
 )
 
 // TestAdaptLegacyPublic проверяет, что публичный legacy-обработчик получает
-// заполненный *core.Req с ResponseWriter, запросом и IP из контекста без вызова БД.
+// заполненный *core.Req с ResponseWriter, запросом и IP из контекста без актора.
 func TestAdaptLegacyPublic(t *testing.T) {
 	var gotIP, gotMethod, gotPath string
+	var gotActor core.Actor
 	h := adaptLegacy(func(q *core.Req) {
 		gotIP = q.IP
+		gotActor = q.Actor
 		gotMethod = q.R.Method
 		gotPath = q.R.URL.Path
 		if q.W == nil {
 			t.Error("q.W is nil")
 		}
 		q.Send(core.M{"ok": true})
-	}, false)
+	})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/login", nil)
 	req = req.WithContext(context.WithValue(req.Context(), clientIPKey{}, "198.51.100.20"))
@@ -35,47 +37,50 @@ func TestAdaptLegacyPublic(t *testing.T) {
 	if gotIP != "198.51.100.20" || gotMethod != http.MethodPost || gotPath != "/api/login" {
 		t.Fatalf("req fields: ip=%q method=%q path=%q", gotIP, gotMethod, gotPath)
 	}
+	if !reflect.DeepEqual(gotActor, core.Actor{IP: "198.51.100.20"}) {
+		t.Fatalf("public actor = %#v, want only IP", gotActor)
+	}
 }
 
-// TestAdaptLegacyAuth проверяет, что защищённый legacy-обработчик вызывается
-// только после успешной аутентификации и получает Actor и IP из auth.Auth.
-func TestAdaptLegacyAuth(t *testing.T) {
-	t.Run("unauthenticated stops before handler", func(t *testing.T) {
-		useStubDB(t, &stubDBConfig{})
-		called := false
-		h := adaptLegacy(func(_ *core.Req) { called = true }, true)
-		p := core.FromPanic(mustRecover(t, func() {
-			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/summary", nil))
-		}))
-		if called {
-			t.Fatal("handler must not run without session")
-		}
-		if p.Code != http.StatusUnauthorized {
-			t.Fatalf("panic problem = %#v", p)
-		}
+// TestAdaptLegacyActorFromContext проверяет перенос актора из контекста запроса
+// во временный core.Req (все поля и клиентский IP), а также доступность актора
+// в q.R.Context() без вызова auth.Auth в адаптере.
+func TestAdaptLegacyActorFromContext(t *testing.T) {
+	want := core.Actor{
+		Login:  "operator",
+		Role:   "Оператор",
+		Dept:   "Отдел",
+		Rights: []string{"create", "edit"},
+		OTP:    true,
+		Min:    14,
+	}
+	var gotActor core.Actor
+	var ctxActor core.Actor
+	var ctxOK bool
+	h := adaptLegacy(func(q *core.Req) {
+		gotActor = q.Actor
+		ctxActor, ctxOK = actorFromContext(q.R.Context())
+		q.Send(core.M{})
 	})
 
-	t.Run("authenticated populates actor and ip", func(t *testing.T) {
-		useStubDB(t, &stubDBConfig{
-			queryRows: [][]driver.Value{{"operator", "Оператор", "Отдел", "{create}", true}},
-		})
-		var gotActor core.Actor
-		h := adaptLegacy(func(q *core.Req) {
-			gotActor = q.Actor
-			q.Send(core.M{})
-		}, true)
-		req := httptest.NewRequest(http.MethodGet, "/api/summary", nil)
-		req = req.WithContext(context.WithValue(req.Context(), clientIPKey{}, "192.0.2.55"))
-		req.AddCookie(&http.Cookie{Name: "sim3", Value: "token"})
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d", rec.Code)
-		}
-		if gotActor.Login != "operator" || gotActor.Role != "Оператор" || gotActor.Dept != "Отдел" || !gotActor.OTP || gotActor.IP != "192.0.2.55" {
-			t.Fatalf("actor = %#v", gotActor)
-		}
-	})
+	req := httptest.NewRequest(http.MethodGet, "/api/summary", nil)
+	ctx := contextWithActor(req.Context(), want)
+	ctx = context.WithValue(ctx, clientIPKey{}, "192.0.2.55")
+	req = req.WithContext(ctx)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	wantWithIP := want
+	wantWithIP.IP = "192.0.2.55"
+	if !reflect.DeepEqual(gotActor, wantWithIP) {
+		t.Fatalf("req actor = %#v, want %#v", gotActor, wantWithIP)
+	}
+	if !ctxOK || !reflect.DeepEqual(ctxActor, want) {
+		t.Fatalf("request context actor = %#v (ok=%t), want %#v", ctxActor, ctxOK, want)
+	}
 }
 
 // TestAdaptLegacyTransactionRollback проверяет откат незавершённой транзакции
@@ -94,7 +99,7 @@ func TestAdaptLegacyTransactionRollback(t *testing.T) {
 				panic(core.Problem{Code: 400, Msg: "сбой"})
 			},
 		}}
-		h := apiMiddleware(adaptLegacy(routes[0].handler, false))
+		h := apiMiddleware(adaptLegacy(routes[0].handler))
 		req := httptest.NewRequest(http.MethodPost, "/api/tx", nil)
 		req.Header.Set("X-Registry", "3")
 		rec := httptest.NewRecorder()
@@ -110,7 +115,7 @@ func TestAdaptLegacyTransactionRollback(t *testing.T) {
 		h := adaptLegacy(func(q *core.Req) {
 			q.Begin()
 			q.Send(core.M{})
-		}, false)
+		})
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/tx", nil))
 		if cfg.rollbacks.Load() != 1 {
 			t.Fatalf("rollbacks = %d, want 1", cfg.rollbacks.Load())
@@ -124,7 +129,7 @@ func TestAdaptLegacyTransactionRollback(t *testing.T) {
 			q.Begin()
 			q.Commit()
 			q.Send(core.M{})
-		}, false)
+		})
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/tx", nil))
 		if cfg.rollbacks.Load() != 0 || cfg.commits.Load() != 1 {
 			t.Fatalf("rollbacks=%d commits=%d, want 0 and 1", cfg.rollbacks.Load(), cfg.commits.Load())
@@ -141,7 +146,7 @@ func TestAdaptLegacyThroughHTTPAPIAdapter(t *testing.T) {
 	h := httpapi.RecoverPanicsWith(httpapi.WithErrorMapper(core.MapError))(adaptLegacy(func(q *core.Req) {
 		q.Begin()
 		core.Check(&fakeSQLError{state: "23505"})
-	}, false))
+	}))
 	req := httptest.NewRequest(http.MethodPost, "/api/tx", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -163,17 +168,3 @@ func (e *fakeSQLError) Error() string { return "sqlstate " + e.state }
 
 // SQLState возвращает пятисимвольный код SQLSTATE.
 func (e *fakeSQLError) SQLState() string { return e.state }
-
-// mustRecover вызывает fn и возвращает значение recover() из её паники.
-func mustRecover(t *testing.T, fn func()) any {
-	t.Helper()
-	var got any
-	func() {
-		defer func() { got = recover() }()
-		fn()
-	}()
-	if got == nil {
-		t.Fatal("expected panic")
-	}
-	return got
-}

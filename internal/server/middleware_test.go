@@ -270,9 +270,11 @@ func TestRequestCounters(t *testing.T) {
 
 	calls0, failures0 := core.Calls.Load(), core.Failures.Load()
 
-	// Успешный GET /api/me.
+	// Успешный GET /api/me с cookie активного сеанса.
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/me", nil))
+	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	meReq.AddCookie(&http.Cookie{Name: "sim3", Value: "session-token"})
+	h.ServeHTTP(rec, meReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("me status = %d", rec.Code)
 	}
