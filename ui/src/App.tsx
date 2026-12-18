@@ -9,16 +9,7 @@ import {
   Moon,
   Plus,
   Download,
-  RefreshCw,
-  Search,
-  X,
   ChevronRight,
-  ArrowUp,
-  ArrowDown,
-  ArrowUpDown,
-  Filter,
-  Columns3,
-  Pin,
   ShieldCheck,
   Upload,
   Menu,
@@ -26,23 +17,11 @@ import {
   KeyRound,
 } from "lucide-react";
 import { useData } from "./hooks/useData";
-import type { D, Go, ValueOption } from "./domain/types";
-import {
-  fields,
-  modes,
-  order,
-  states,
-  type Card,
-  type CardsPage,
-} from "./domain/card";
+import type { D, Go } from "./domain/types";
+import { states, type Card, type CardsPage } from "./domain/card";
 import { AuthProvider, useAuth } from "./state/AuthContext";
 import { ToastProvider, useToast } from "./state/ToastContext";
-import {
-  bulkEdit,
-  exportCards,
-  getValues,
-  queryCards,
-} from "./api/cards";
+import { exportCards, queryCards } from "./api/cards";
 import { getCatalog } from "./api/catalog";
 import {
   PAGES,
@@ -50,12 +29,9 @@ import {
   type PageId,
 } from "./components/layout/navigation";
 import { Brand } from "./components/Brand";
-import { Dialog } from "./components/Dialog";
 import { Do } from "./components/Do";
-import { Empty } from "./components/Empty";
 import { Title } from "./components/Title";
 import { Pager } from "./components/Pager";
-import { CardCombo } from "./components/CardCombo";
 import { CardEditDialog } from "./components/CardEditDialog";
 import { fmt } from "./utils/format";
 import { LoginPage } from "./auth/LoginPage";
@@ -67,6 +43,19 @@ import { CatalogPage } from "./pages/CatalogPage";
 import { SystemPage } from "./pages/SystemPage";
 import { AdminPage } from "./pages/admin/AdminPage";
 import { ImportPage } from "./pages/import/ImportPage";
+import {
+  columnWidth,
+  defaultRegistryConfig,
+  loadRegistryConfig,
+  registryStorageKey,
+  stickyStyle,
+  visibleColumns,
+} from "./pages/registry/registryConfig";
+import { RegistryToolbar } from "./pages/registry/RegistryToolbar";
+import { RegistryTable } from "./pages/registry/RegistryTable";
+import { ColumnsDialog } from "./pages/registry/ColumnsDialog";
+import { FilterDialog } from "./pages/registry/FilterDialog";
+import { BulkEditDialog } from "./pages/registry/BulkEditDialog";
 export function App() {
   return (
     <ToastProvider>
@@ -213,121 +202,11 @@ function AppContent() {
     </>
   );
 }
-function Choice({
-  j,
-  old,
-  apply,
-  close,
-}: {
-  j: number;
-  old?: D;
-  apply: (filter: D | null) => void;
-  close: () => void;
-}) {
-  const { reportError } = useToast();
-  const [op, S] = state(old?.op || "contains"),
-    [v, V] = state(old?.value || ""),
-    [values, L] = state<string[]>(old?.values || []),
-    [opts, O] = state<ValueOption[]>([]);
-  effect(() => {
-    let active = true;
-    const t = setTimeout(() => {
-      if (op === "list")
-        getValues(j, v)
-          .then((d) => {
-            if (active) O(d);
-          })
-          .catch(reportError);
-    }, 200);
-    return () => {
-      active = false;
-      clearTimeout(t);
-    };
-  }, [op, v, reportError]);
-  return (
-    <Dialog title={fields[j]} small close={close}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply({ col: j, op, value: v, values });
-        }}
-      >
-        <label>
-          Условие
-          <select
-            value={op}
-            onChange={(e) => {
-              S(e.target.value);
-              V("");
-            }}
-          >
-            {Object.keys(modes).map((k) => (
-              <option key={k} value={k}>
-                {modes[k]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!["empty", "filled"].includes(op) && (
-          <input
-            autoFocus
-            value={v}
-            placeholder={op === "list" ? "Поиск среди значений" : "Значение"}
-            required={op !== "list"}
-            onChange={(e) => V(e.target.value)}
-          />
-        )}
-        {op === "list" && (
-          <>
-            <small>Первые 200 совпадений · выбрано {values.length}</small>
-            <div className="options">
-              {opts.map(({ v: a }) => (
-                <label key={a}>
-                  <input
-                    type="checkbox"
-                    checked={values.includes(a)}
-                    onChange={() =>
-                      L(
-                        values.includes(a)
-                          ? values.filter((b) => a !== b)
-                          : [...values, a],
-                      )
-                    }
-                  />
-                  {a || "Пусто"}
-                </label>
-              ))}
-            </div>
-          </>
-        )}
-        <div className="line">
-          <button type="button" onClick={() => apply(null)}>
-            Сбросить
-          </button>
-          <button
-            className="primary"
-            disabled={op === "list" && !values.length}
-          >
-            Применить
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
 function Registry({ initial, go }: { initial: D | null; go: Go }) {
   const { user, can } = useAuth();
   const { notify, reportError } = useToast();
-  const key = "tbl3." + user.Login;
-  const [conf, C] = state<D>(
-      () =>
-        JSON.parse(localStorage.getItem(key) || "null") || {
-          cols: order,
-          pins: [1],
-          hide: [],
-          width: {},
-        },
-    ),
+  const key = registryStorageKey(user.Login);
+  const [conf, C] = state<D>(() => loadRegistryConfig(key)),
     [search, T] = state(""),
     [page, P] = state(0),
     [filters, F] = state<D[]>(initial ? [initial] : []),
@@ -338,7 +217,6 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
     [j, J] = state(0),
     [cur, A] = state<Card>(),
     [selected, L] = state<Card[]>([]),
-    [val, V] = state(""),
     [busy, B] = state(false);
   const cat = useData(getCatalog, rev, reportError),
     grid = ref<HTMLDivElement>(null);
@@ -398,24 +276,10 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
     });
   }
   const check = can("edit");
-  const visible: number[] = [
-    ...conf.pins,
-    ...conf.cols.filter((i: number) => !conf.pins.includes(i)),
-  ].filter((i) => !conf.hide.includes(i));
-  const width = (i: number) =>
-    conf.width[i] ||
-    [260, 155, 227, 169, 160, 192, 185, 210, 210, 128, 165, 200, 170][i];
+  const visible = visibleColumns(conf);
+  const width = (i: number) => columnWidth(conf, i);
   function sticky(i: number): React.CSSProperties {
-    return conf.pins.includes(i)
-      ? {
-          position: "sticky",
-          left:
-            (check ? 46 : 0) +
-            visible
-              .slice(0, visible.indexOf(i))
-              .reduce((n, j) => n + width(j), 0),
-        }
-      : {};
+    return stickyStyle(conf, visible, check, i);
   }
   function resize(e: React.PointerEvent, i: number) {
     e.preventDefault();
@@ -473,203 +337,47 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
         )}
       </Title>
       <article className="registry">
-        <div className="line tools">
-          <div className="search">
-            <Search />
-            <input
-              placeholder="Найти номер, ICC, IP или текст"
-              value={search}
-              onChange={(e) => {
-                T(e.target.value);
-                P(0);
-              }}
-            />
-          </div>
-          <button onClick={() => M("columns")}>
-            <Columns3 />
-            Столбцы
-          </button>
-          <button title="Обновить" className="icon" onClick={() => R(rev + 1)}>
-            <RefreshCw />
-          </button>
-          {(search || filters.length > 0 || sort.length > 0) && (
-            <button className="flat" onClick={reset}>
-              Сбросить всё
-            </button>
-          )}
-          <span className="grow" />
-          {selected.length > 0 && (
-            <button
-              className="primary"
-              onClick={() => {
-                J(10);
-                V(states[0]);
-                M("bulk");
-              }}
-            >
-              Изменить · {selected.length}
-            </button>
-          )}
-          {filters.map((f) => (
-            <button
-              className="pill"
-              key={f.col}
-              onClick={() => {
-                F(filters.filter((k) => k !== f));
-                P(0);
-              }}
-            >
-              {fields[f.col]} · {modes[f.op]}{" "}
-              {f.op === "list" ? f.values.length : f.value}
-              <X />
-            </button>
-          ))}
-        </div>
-        <div ref={grid} className={"scroll gridview " + (busy ? "busy" : "")}>
-          <table
-            style={{
-              width: visible.reduce((n, j) => n + width(j), check ? 46 : 0),
-              tableLayout: "fixed",
-            }}
-          >
-            <colgroup>
-              {check && <col style={{ width: 46 }} />}
-              {visible.map((i) => (
-                <col key={i} style={{ width: width(i) }} />
-              ))}
-            </colgroup>
-            <thead>
-              <tr>
-                {check && (
-                  <th className="pinned" style={{ left: 0 }}>
-                    <input
-                      type="checkbox"
-                      aria-label="Вся страница"
-                      checked={
-                        data.items.length > 0 &&
-                        selected.length === data.items.length
-                      }
-                      onChange={(e) => L(e.target.checked ? data.items : [])}
-                    />
-                  </th>
-                )}
-                {visible.map((i) => {
-                  const n = sort.findIndex((t) => t.col === i),
-                    Icon =
-                      n < 0 ? ArrowUpDown : sort[n].desc ? ArrowDown : ArrowUp;
-                  return (
-                    <th
-                      key={i}
-                      className={conf.pins.includes(i) ? "pinned" : ""}
-                      style={sticky(i)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        const x = Number(e.dataTransfer.getData("col"));
-                        if (!conf.cols.includes(x) || x === i) return;
-                        const cols = conf.cols.filter((a: number) => a !== x);
-                        cols.splice(cols.indexOf(i), 0, x);
-                        C({
-                          ...conf,
-                          cols,
-                          pins: conf.pins.filter((p: number) => p !== x),
-                        });
-                      }}
-                    >
-                      <div className="line now">
-                        <button
-                          draggable
-                          onDragStart={(e) =>
-                            e.dataTransfer.setData("col", String(i))
-                          }
-                          className={n < 0 ? "sort" : "sort on"}
-                          onClick={(e) => sortBy(i, e.shiftKey)}
-                          title={fields[i] + " · Shift для нескольких столбцов"}
-                        >
-                          <span>{fields[i]}</span>
-                          <Icon />
-                          {n >= 0 && sort.length > 1 && n + 1}
-                        </button>
-                        <button
-                          className={
-                            filters.some((f) => f.col === i)
-                              ? "filt on"
-                              : "filt"
-                          }
-                          title={"Фильтр · " + fields[i]}
-                          onClick={() => {
-                            J(i);
-                            M("filter");
-                          }}
-                        >
-                          <Filter />
-                        </button>
-                      </div>
-                      <div
-                        className="grip"
-                        onPointerDown={(e) => resize(e, i)}
-                      />
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((c: Card) => (
-                <tr className="click" key={c.ID} onClick={() => A(c)}>
-                  {check && (
-                    <td
-                      className="pinned"
-                      style={{ left: 0 }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(c)}
-                        onChange={(e) =>
-                          L(
-                            e.target.checked
-                              ? [...selected, c]
-                              : selected.filter((a) => a !== c),
-                          )
-                        }
-                      />
-                    </td>
-                  )}
-                  {visible.map((i) => (
-                    <td
-                      key={i}
-                      className={
-                        (conf.pins.includes(i) ? "pinned " : "") +
-                        (i === 1 ? "phone" : "")
-                      }
-                      title={c.V[i]}
-                      style={sticky(i)}
-                    >
-                      {i === 10 ? (
-                        <span className={"badge s" + states.indexOf(c.V[i])}>
-                          {c.V[i]}
-                        </span>
-                      ) : (
-                        c.V[i] || "—"
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!data.items.length && (
-            <Empty
-              t={
-                busy
-                  ? "Поиск…"
-                  : filters.length || search
-                    ? "Совпадений нет"
-                    : "Нет записей. Добавьте номер или загрузите Excel."
-              }
-            />
-          )}
-        </div>
+        <RegistryToolbar
+          search={search}
+          filters={filters}
+          selectedCount={selected.length}
+          canReset={!!(search || filters.length > 0 || sort.length > 0)}
+          onSearch={(v) => {
+            T(v);
+            P(0);
+          }}
+          onOpenColumns={() => M("columns")}
+          onRefresh={() => R(rev + 1)}
+          onReset={reset}
+          onBulk={() => M("bulk")}
+          onRemoveFilter={(f) => {
+            F(filters.filter((k) => k !== f));
+            P(0);
+          }}
+        />
+        <RegistryTable
+          conf={conf}
+          onConfChange={C}
+          visible={visible}
+          width={width}
+          sticky={sticky}
+          check={check}
+          data={data}
+          sort={sort}
+          selected={selected}
+          onSelectedChange={L}
+          busy={busy}
+          search={search}
+          filters={filters}
+          onSort={sortBy}
+          onFilter={(i) => {
+            J(i);
+            M("filter");
+          }}
+          onResize={resize}
+          onOpen={A}
+          gridRef={grid}
+        />
         <div className="line foot">
           Записей · {fmt(data.total)}
           <span className="grow" />
@@ -678,39 +386,16 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
       </article>
       {cur && <CardEditDialog card={cur} close={close} done={done} cat={cat} />}
       {modal === "columns" && (
-        <Dialog title="Столбцы" close={close} small>
-          <p>
-            Порядок меняется перетаскиванием заголовка, ширина — за правый край.
-            Для сортировки по нескольким полям удерживайте Shift.
-          </p>
-          {conf.cols.map((i: number) => (
-            <div className="line setting" key={i}>
-              <input
-                type="checkbox"
-                checked={!conf.hide.includes(i)}
-                disabled={visible.length === 1 && visible[0] === i}
-                onChange={() => toggle("hide", i)}
-              />
-              {fields[i]}
-              <span className="grow" />
-              <button
-                title="Закрепить"
-                className={"icon " + (conf.pins.includes(i) ? "on" : "")}
-                onClick={() => toggle("pins", i)}
-              >
-                <Pin />
-              </button>
-            </div>
-          ))}
-          <button
-            onClick={() => C({ cols: order, pins: [1], hide: [], width: {} })}
-          >
-            Исходный вид
-          </button>
-        </Dialog>
+        <ColumnsDialog
+          conf={conf}
+          visible={visible}
+          onToggle={toggle}
+          onReset={() => C(defaultRegistryConfig())}
+          close={close}
+        />
       )}
       {modal === "filter" && (
-        <Choice
+        <FilterDialog
           j={j}
           old={filters.find((f) => f.col === j)}
           apply={(f: D | null) => {
@@ -722,45 +407,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
         />
       )}
       {modal === "bulk" && (
-        <Dialog
-          title={"Изменить записи · " + selected.length}
-          close={close}
-          small
-        >
-          <label>
-            Поле
-            <select
-              value={j}
-              onChange={(e) => {
-                J(+e.target.value);
-                V(+e.target.value === 10 ? states[0] : "");
-              }}
-            >
-              {order
-                .filter((i) => i !== 1 && i !== 2 && !(i === 11 && user.Dept))
-                .map((i) => (
-                  <option value={i} key={i}>
-                    {fields[i]}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Единое значение
-            <CardCombo j={j} value={val} set={V} cat={cat} />
-          </label>
-          <Do
-            primary
-            task={async () => {
-              if (confirm("Изменить выбранные записи?")) {
-                await bulkEdit(selected, j, val);
-                done();
-              }
-            }}
-          >
-            Применить
-          </Do>
-        </Dialog>
+        <BulkEditDialog selected={selected} cat={cat} close={close} done={done} />
       )}
     </>
   );
