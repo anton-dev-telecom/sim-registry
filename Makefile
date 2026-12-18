@@ -1,5 +1,10 @@
-.PHONY: ui sql-lint lint test build build-windows
+.PHONY: all clean ui sql-lint lint test build build-windows
 SQLFLUFF ?= sqlfluff
+
+all: build
+
+clean:
+	rm -rf build
 
 ui:
 	cd ui && { [ -d node_modules ] || npm ci; } && npm run build
