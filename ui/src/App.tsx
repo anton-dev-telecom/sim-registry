@@ -3,7 +3,6 @@ import React, {
   useEffect as effect,
   useRef as ref,
   useCallback,
-  ReactNode,
   FormEvent,
 } from "react";
 import {
@@ -19,7 +18,6 @@ import {
   RefreshCw,
   Search,
   X,
-  ChevronLeft,
   ChevronRight,
   ArrowUp,
   ArrowDown,
@@ -88,77 +86,14 @@ import {
   pageTitle,
   type PageId,
 } from "./components/layout/navigation";
+import { Brand } from "./components/Brand";
+import { Dialog } from "./components/Dialog";
+import { Do } from "./components/Do";
+import { Empty } from "./components/Empty";
+import { Title } from "./components/Title";
+import { Pager } from "./components/Pager";
+import { date, EventsTable } from "./components/EventsTable";
 const fmt = (n: number) => n.toLocaleString("ru-RU");
-const date = (v: string) =>
-  new Date(v).toLocaleString("ru-RU", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
-function Dialog(p: {
-  title: string;
-  close: () => void;
-  children: ReactNode;
-  small?: boolean;
-}) {
-  const el = ref<HTMLDialogElement>(null);
-  effect(() => {
-    el.current!.showModal();
-  }, []);
-  return (
-    <dialog ref={el} className={p.small ? "small" : ""} onCancel={p.close}>
-      <header>
-        <h2>{p.title}</h2>
-        <button className="icon" onClick={p.close} title="Закрыть">
-          <X />
-        </button>
-      </header>
-      {p.children}
-    </dialog>
-  );
-}
-function Do({
-  task,
-  children,
-  primary = false,
-  disabled = false,
-}: {
-  task: () => unknown;
-  children: ReactNode;
-  primary?: boolean;
-  disabled?: boolean;
-}) {
-  const { reportError } = useToast();
-  const [busy, set] = state(false);
-  return (
-    <button
-      type="button"
-      className={primary ? "primary" : ""}
-      disabled={disabled || busy}
-      onClick={async () => {
-        set(true);
-        try {
-          await task();
-        } catch (e) {
-          reportError(e);
-        } finally {
-          set(false);
-        }
-      }}
-    >
-      {busy ? "Выполняется…" : children}
-    </button>
-  );
-}
-function Brand() {
-  return (
-    <div className="brand">
-      <i>
-        <CardSim size={24} />
-      </i>
-      Реестр SIM <small>3.0</small>
-    </div>
-  );
-}
 function Login({ reload }: { reload: () => void }) {
   const { reportError } = useToast();
   const [otp, set] = state(false),
@@ -444,18 +379,6 @@ function AppContent() {
     </>
   );
 }
-function Title({ text, children }: { text: string; children?: ReactNode }) {
-  return (
-    <div className="line title">
-      <h1>{text}</h1>
-      <span className="grow" />
-      {children}
-    </div>
-  );
-}
-function Empty({ t = "Здесь пока нет записей" }: { t?: string }) {
-  return <div className="empty">{t}</div>;
-}
 function Home({ go }: { go: Go }) {
   const { reportError } = useToast();
   const [rev, R] = state(0),
@@ -588,56 +511,10 @@ function Home({ go }: { go: Go }) {
               Весь журнал <ChevronRight />
             </button>
           </div>
-          <Events rows={d.events} />
+          <EventsTable rows={d.events} />
         </article>
       )}
     </>
-  );
-}
-function Events({ rows }: { rows: D[] }) {
-  return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {["Дата и время", "Пользователь", "Действие", "Сведения"].map(
-              (h) => (
-                <th key={h}>{h}</th>
-              ),
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              <td>{date(r.at)}</td>
-              <td>
-                {r.actor}
-                <small>{r.ip}</small>
-              </td>
-              <td>{r.action}</td>
-              <td className="wrap">
-                {r.detail}
-                {(r.previous || r.current_vals) && (
-                  <details>
-                    <summary>Изменения</summary>
-                    {fields.map(
-                      (f, i) =>
-                        r.previous?.[i] !== r.current_vals?.[i] && (
-                          <div key={i}>
-                            {f} · {r.previous?.[i] || "—"} →{" "}
-                            {r.current_vals?.[i] || "—"}
-                          </div>
-                        ),
-                    )}
-                  </details>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 function Audit() {
@@ -678,33 +555,12 @@ function Audit() {
         </form>
         {data && (
           <>
-            <Events rows={data.slice(0, 50)} />
+            <EventsTable rows={data.slice(0, 50)} />
             <Pager p={p} set={P} last={data.length <= 50} />
           </>
         )}
       </article>
     </>
-  );
-}
-function Pager({
-  p,
-  set,
-  last,
-}: {
-  p: number;
-  set: (page: number) => void;
-  last: boolean;
-}) {
-  return (
-    <div className="line pager">
-      <button disabled={p === 0} onClick={() => set(p - 1)}>
-        <ChevronLeft />
-      </button>
-      Стр. {p + 1}
-      <button disabled={last} onClick={() => set(p + 1)}>
-        <ChevronRight />
-      </button>
-    </div>
   );
 }
 function Combo({
@@ -840,7 +696,7 @@ function Edit({
               {r.released ? date(r.released) : "сейчас"} · {r.actor}
             </p>
           ))}
-          {hist.events && <Events rows={hist.events} />}
+          {hist.events && <EventsTable rows={hist.events} />}
         </>
       )}
     </Dialog>
