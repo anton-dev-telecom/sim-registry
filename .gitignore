@@ -7,11 +7,9 @@ sim.conf
 /backups/
 
 # Build artifacts
-sim-register
-SimRegister.exe
+/build/
 Linux/
 Windows/
-*.exe
 *.test
 *.out
 

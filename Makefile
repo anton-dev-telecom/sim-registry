@@ -16,7 +16,9 @@ test:
 	go test ./...
 
 build: ui
-	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sim-register .
+	mkdir -p build
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o build/sim-register .
 
 build-windows: ui
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o SimRegister.exe .
+	mkdir -p build
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/SimRegister.exe .
