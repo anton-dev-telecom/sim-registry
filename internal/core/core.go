@@ -15,20 +15,15 @@ var DB *sql.DB
 
 type M = map[string]any
 
-type Problem struct {
-	Code int
-	Msg  string
-}
-
 // Fail aborts the current operation by panicking with a 400 Problem carrying
 // the user-facing message s.
-func Fail(s string) { panic(Problem{400, s}) }
+func Fail(s string) { panic(Problem{Code: 400, Msg: s}) }
 
 // Require panics with a 403 Problem ("Нет доступа к этой операции") when ok
 // is false.
 func Require(ok bool) {
 	if !ok {
-		panic(Problem{403, "Нет доступа к этой операции"})
+		panic(Problem{Code: 403, Msg: "Нет доступа к этой операции"})
 	}
 }
 
@@ -87,7 +82,7 @@ func (q *Req) Begin() {
 	t, e := DB.BeginTx(ctx, nil)
 	Check(e)
 	q.Tx = t
-	_, e = t.Exec("SELECT set_config('app.actor',$1,true),set_config('app.ip',$2,true)", q.Login, q.IP)
+	_, e = t.Exec(setActorSQL, q.Login, q.IP)
 	Check(e)
 }
 
@@ -99,14 +94,13 @@ func (q *Req) Commit() { Check(q.Tx.Commit()); q.Tx = nil }
 // transaction is active on q.Tx the insert runs inside it; otherwise it runs
 // directly on DB. Panics via Check on failure.
 func (q *Req) Audit(action, detail string) {
-	const stmt = "INSERT INTO audit_log(actor,ip,action,detail,dept) VALUES($1,$2,$3,$4,$5)"
 	var x interface {
 		Exec(string, ...any) (sql.Result, error)
 	} = DB
 	if q.Tx != nil {
 		x = q.Tx
 	}
-	_, e := x.Exec(stmt, q.Login, q.IP, action, detail, q.Dept)
+	_, e := x.Exec(insertAuditSQL, q.Login, q.IP, action, detail, q.Dept)
 	Check(e)
 }
 
