@@ -1,8 +1,15 @@
+/**
+ * Результаты проверки импорта Excel.
+ */
+
 import { ArrowLeft, Download } from "lucide-react";
 import { fields, order, type Card } from "../../domain/card";
 import type { D } from "../../domain/types";
 import { Do } from "../../components/Do";
 
+/**
+ * Показывает итоги проверки, отчёты, первые строки и загрузку.
+ */
 export function ImportPreview({
   preview,
   applied,

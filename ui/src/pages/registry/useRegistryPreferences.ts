@@ -1,3 +1,7 @@
+/**
+ * Хук настроек столбцов реестра пользователя.
+ */
+
 import {
   useEffect as effect,
   useState as state,
@@ -14,12 +18,18 @@ import {
   visibleColumns,
 } from "./registryConfig";
 
+/**
+ * Загружает, сохраняет и изменяет настройки столбцов реестра.
+ */
 export function useRegistryPreferences(login: string, check: boolean) {
   const key = registryStorageKey(login);
   const [conf, setConf] = state<D>(() => loadRegistryConfig(key));
   effect(() => {
     localStorage.setItem(key, JSON.stringify(conf));
   }, [key, conf]);
+  /**
+   * Переключает индекс поля в списке настроек.
+   */
   function toggle(k: string, i: number) {
     const list = conf[k];
     setConf({
@@ -31,9 +41,15 @@ export function useRegistryPreferences(login: string, check: boolean) {
   }
   const visible = visibleColumns(conf);
   const width = (i: number) => columnWidth(conf, i);
+  /**
+   * Возвращает стиль закрепления столбца.
+   */
   function sticky(i: number): CSSProperties {
     return stickyStyle(conf, visible, check, i);
   }
+  /**
+   * Меняет ширину столбца перетаскиванием за край.
+   */
   function resize(e: ReactPointerEvent, i: number) {
     e.preventDefault();
     const x = e.clientX,
@@ -53,6 +69,9 @@ export function useRegistryPreferences(login: string, check: boolean) {
       { once: true },
     );
   }
+  /**
+   * Возвращает настройки столбцов по умолчанию.
+   */
   function resetConfig() {
     setConf(defaultRegistryConfig());
   }

@@ -1,13 +1,23 @@
+/**
+ * Форма входа в систему.
+ */
+
 import { useState, FormEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import { useToast } from "../state/ToastContext";
 import { login } from "../api/auth";
 import { Brand } from "../components/Brand";
 
+/**
+ * Страница входа. Запрашивает одноразовый код при включённой защите.
+ */
 export function LoginPage({ reload }: { reload: () => void }) {
   const { reportError } = useToast();
   const [otp, set] = useState(false),
     [busy, wait] = useState(false);
+  /**
+   * Отправляет данные формы. При challenge показывает поле кода.
+   */
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     wait(true);

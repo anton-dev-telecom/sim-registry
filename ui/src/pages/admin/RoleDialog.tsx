@@ -1,8 +1,15 @@
+/**
+ * Диалог редактирования роли.
+ */
+
 import type { D } from "../../domain/types";
 import { perms } from "../../domain/permissions";
 import { Dialog } from "../../components/Dialog";
 import { Do } from "../../components/Do";
 
+/**
+ * Диалог названия роли и набора прав.
+ */
 export function RoleDialog({
   value: role,
   onChange: L,

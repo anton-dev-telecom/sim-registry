@@ -1,3 +1,7 @@
+/**
+ * Диалог просмотра и редактирования карточки SIM-карты.
+ */
+
 import { FormEvent, useState as state } from "react";
 import { History } from "lucide-react";
 import { getHistory, saveCard } from "../api/cards";
@@ -11,6 +15,9 @@ import { Dialog } from "./Dialog";
 import { Do } from "./Do";
 import { EventsTable } from "./EventsTable";
 
+/**
+ * Диалог карточки SIM-карты. Показывает поля, историю и события.
+ */
 export function CardEditDialog({
   card,
   close,
@@ -28,6 +35,9 @@ export function CardEditDialog({
     [hist, H] = state<CardHistory>(),
     [busy, B] = state(false),
     write = card.ID ? can("edit") : can("create");
+  /**
+   * Сохраняет карточку и закрывает диалог при успехе.
+   */
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!write) return;

@@ -1,3 +1,7 @@
+/**
+ * Диалог массового изменения карточек.
+ */
+
 import { useState as state } from "react";
 import { bulkEdit } from "../../api/cards";
 import { fields, order, states, type Card } from "../../domain/card";
@@ -7,6 +11,9 @@ import { Dialog } from "../../components/Dialog";
 import { Do } from "../../components/Do";
 import { useAuth } from "../../state/AuthContext";
 
+/**
+ * Позволяет задать одно значение выбранному полю для отмеченных карточек.
+ */
 export function BulkEditDialog({
   selected,
   cat,

@@ -1,5 +1,12 @@
+/**
+ * Постраничная навигация.
+ */
+
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
+/**
+ * Показывает номер страницы и кнопки перехода назад и вперёд.
+ */
 export function Pager({
   p,
   set,

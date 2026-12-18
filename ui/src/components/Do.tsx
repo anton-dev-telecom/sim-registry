@@ -1,6 +1,13 @@
+/**
+ * Кнопка выполнения асинхронного действия.
+ */
+
 import { ReactNode, useState } from "react";
 import { useToast } from "../state/ToastContext";
 
+/**
+ * Кнопка действия. Показывает занятость и выводит ошибки уведомлением.
+ */
 export function Do({
   task,
   children,

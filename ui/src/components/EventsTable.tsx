@@ -1,7 +1,14 @@
+/**
+ * Таблица событий журнала действий.
+ */
+
 import type { D } from "../domain/types";
 import { fields } from "../domain/card";
 import { date } from "../utils/format";
 
+/**
+ * Показывает события с раскрытием изменений полей карточки.
+ */
 export function EventsTable({ rows }: { rows: D[] }) {
   return (
     <div className="scroll">

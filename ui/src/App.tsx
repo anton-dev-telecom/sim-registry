@@ -1,9 +1,16 @@
+/**
+ * Корневой компонент приложения и выбор экрана по состоянию входа.
+ */
+
 import { AuthProvider, useAuth } from "./state/AuthContext";
 import { ToastProvider, useToast } from "./state/ToastContext";
 import { LoginPage } from "./auth/LoginPage";
 import { AppShell } from "./components/layout/AppShell";
 import { useTheme } from "./hooks/useTheme";
 
+/**
+ * Корневой компонент приложения. Подключает провайдеры уведомлений и авторизации.
+ */
 export function App() {
   return (
     <ToastProvider>
@@ -12,6 +19,9 @@ export function App() {
   );
 }
 
+/**
+ * Связывает провайдер авторизации с системой уведомлений.
+ */
 function AuthRoot() {
   const { reportError } = useToast();
   return (
@@ -21,6 +31,9 @@ function AuthRoot() {
   );
 }
 
+/**
+ * Показывает загрузку, форму входа или рабочую область по состоянию авторизации.
+ */
 function AppContent() {
   const { status, refresh } = useAuth();
   const { night, toggleTheme } = useTheme();

@@ -1,7 +1,14 @@
+/**
+ * Поле ввода значения карточки SIM-карты.
+ */
+
 import { states } from "../domain/card";
 import type { D } from "../domain/types";
 import { useAuth } from "../state/AuthContext";
 
+/**
+ * Поле значения карточки. Для статуса и подразделения показывает список.
+ */
 export function CardCombo({
   j,
   value,

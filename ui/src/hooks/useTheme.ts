@@ -1,5 +1,13 @@
+/**
+ * Хук светлой и тёмной темы интерфейса.
+ */
+
 import { useEffect, useState } from "react";
 
+/**
+ * Управляет темой оформления и сохраняет выбор в localStorage.
+ * @returns Текущая тема и функция её переключения.
+ */
 export function useTheme() {
   const [night, setNight] = useState(localStorage.theme === "dark");
 

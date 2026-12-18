@@ -1,5 +1,12 @@
+/**
+ * Область выбора файла Excel.
+ */
+
 import { CloudUpload } from "lucide-react";
 
+/**
+ * Принимает файл перетаскиванием или через диалог выбора.
+ */
 export function ImportDropzone({
   busy,
   onFile,

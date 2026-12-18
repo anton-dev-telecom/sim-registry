@@ -1,6 +1,13 @@
+/**
+ * Модальный диалог на элементе dialog.
+ */
+
 import { ReactNode, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 
+/**
+ * Открывает модальный диалог с заголовком и кнопкой закрытия.
+ */
 export function Dialog(p: {
   title: string;
   close: () => void;

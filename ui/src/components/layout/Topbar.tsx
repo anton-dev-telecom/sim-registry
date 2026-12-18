@@ -1,6 +1,13 @@
+/**
+ * Верхняя панель приложения.
+ */
+
 import { Boxes, ChevronRight, Menu, Moon, Sun } from "lucide-react";
 import { pageTitle, type PageId } from "./navigation";
 
+/**
+ * Свойства верхней панели.
+ */
 export type TopbarProps = {
   page: PageId;
   dept?: string;
@@ -9,6 +16,9 @@ export type TopbarProps = {
   onToggleTheme: () => void;
 };
 
+/**
+ * Показывает путь страницы, подразделение, тему и кнопку меню.
+ */
 export function Topbar({
   page,
   dept,

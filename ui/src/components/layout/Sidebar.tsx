@@ -1,9 +1,16 @@
+/**
+ * Боковое меню приложения.
+ */
+
 import { Fragment } from "react";
 import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import type { D } from "../../domain/types";
 import { Brand } from "../Brand";
 import { PAGES, type PageAccess, type PageId } from "./navigation";
 
+/**
+ * Свойства бокового меню.
+ */
 export type SidebarProps = {
   page: PageId;
   user: D;
@@ -14,6 +21,9 @@ export type SidebarProps = {
   onLogout: () => void;
 };
 
+/**
+ * Показывает навигацию, профиль и действия с паролем, защитой и выходом.
+ */
 export function Sidebar({
   page,
   user,

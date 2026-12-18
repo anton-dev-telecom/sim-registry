@@ -1,8 +1,15 @@
+/**
+ * Хук запроса реестра с поиском, фильтрами и сортировкой.
+ */
+
 import { useEffect as effect, useRef as ref, useState as state } from "react";
 import type { Card, CardsPage } from "../../domain/card";
 import type { CardsQuery, D } from "../../domain/types";
 import { queryCards } from "../../api/cards";
 
+/**
+ * Загружает карточки с задержкой поиска и сбрасывает выбор при запросе.
+ */
 export function useRegistryQuery({
   initial,
   rev,

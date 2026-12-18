@@ -1,3 +1,7 @@
+/**
+ * Управление пользователями, ролями и сеансами.
+ */
+
 import { useState as state } from "react";
 import { Plus, RefreshCw } from "lucide-react";
 import { useData } from "../../hooks/useData";
@@ -13,6 +17,9 @@ import { date } from "../../utils/format";
 import { UserDialog } from "./UserDialog";
 import { RoleDialog } from "./RoleDialog";
 
+/**
+ * Показывает вкладки учётных записей, ролей и сеансов.
+ */
 export function AdminPage() {
   const { user } = useAuth();
   const { notify, reportError } = useToast();
@@ -22,6 +29,9 @@ export function AdminPage() {
     [role, L] = state<D>(),
     d = useData(getAdmin, rev, reportError),
     cat = useData(getCatalog, rev, reportError);
+  /**
+   * Закрывает диалог, обновляет данные и показывает уведомление.
+   */
   function done() {
     U(undefined);
     L(undefined);

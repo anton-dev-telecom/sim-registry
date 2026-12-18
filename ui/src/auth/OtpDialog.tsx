@@ -1,3 +1,7 @@
+/**
+ * Диалог настройки двухфакторной защиты TOTP.
+ */
+
 import { useState } from "react";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
@@ -5,6 +9,9 @@ import { saveOtp } from "../api/auth";
 import { Dialog } from "../components/Dialog";
 import { Do } from "../components/Do";
 
+/**
+ * Диалог включения или отключения TOTP. Создаёт случайный секрет Base32.
+ */
 export function OtpDialog({ close }: { close: () => void }) {
   const { user, refresh } = useAuth();
   const { notify } = useToast();

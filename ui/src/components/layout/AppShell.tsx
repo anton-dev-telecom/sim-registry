@@ -1,3 +1,7 @@
+/**
+ * Основная оболочка приложения после входа.
+ */
+
 import { useState } from "react";
 import type { D } from "../../domain/types";
 import { useAuth } from "../../state/AuthContext";
@@ -15,6 +19,9 @@ import type { PageId } from "./navigation";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
+/**
+ * Показывает боковое меню, верхнюю панель и выбранную страницу.
+ */
 export function AppShell({
   night,
   onToggleTheme,
@@ -30,6 +37,9 @@ export function AppShell({
   const [pass, setPass] = useState(false);
   const [otp, setOtp] = useState(false);
 
+  /**
+   * Переходит к странице и передаёт необязательный фильтр реестра.
+   */
   function go(id: PageId, f?: D | null) {
     setFilter(f ?? null);
     setPage(id);

@@ -1,3 +1,7 @@
+/**
+ * Обзор реестра: показатели, диаграммы и последние действия.
+ */
+
 import { useState as state } from "react";
 import {
   Archive,
@@ -18,6 +22,9 @@ import { Title } from "../components/Title";
 import { EventsTable } from "../components/EventsTable";
 import { fmt } from "../utils/format";
 
+/**
+ * Показывает сводку по статусам, операторам, тарифам и событиям.
+ */
 export function HomePage({ go }: { go: Go }) {
   const { reportError } = useToast();
   const [rev, R] = state(0),

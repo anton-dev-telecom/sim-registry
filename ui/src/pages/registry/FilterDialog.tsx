@@ -1,3 +1,7 @@
+/**
+ * Диалог условия фильтра столбца.
+ */
+
 import { useEffect as effect, useState as state } from "react";
 import { getValues } from "../../api/cards";
 import { fields, modes } from "../../domain/card";
@@ -5,6 +9,9 @@ import type { D, ValueOption } from "../../domain/types";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../state/ToastContext";
 
+/**
+ * Позволяет выбрать условие, значение или список значений фильтра.
+ */
 export function FilterDialog({
   j,
   old,

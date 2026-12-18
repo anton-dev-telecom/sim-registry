@@ -1,3 +1,7 @@
+/**
+ * Импорт Excel: выбор файла, сопоставление, проверка и загрузка.
+ */
+
 import { useState as state } from "react";
 import { FileSpreadsheet, Table2 } from "lucide-react";
 import { useData } from "../../hooks/useData";
@@ -17,6 +21,9 @@ import { ImportMapping } from "./ImportMapping";
 import { ImportPreview } from "./ImportPreview";
 import { ImportHistory } from "./ImportHistory";
 
+/**
+ * Управляет шагами импорта Excel и историей загрузок.
+ */
 export function ImportPage({ go }: { go: Go }) {
   const { reportError, notify } = useToast();
   const [file, F] = state<File>(),
@@ -27,6 +34,9 @@ export function ImportPage({ go }: { go: Go }) {
     [rev, S] = state(0),
     [busy, B] = state(false);
   const history = useData(getBatches, rev, reportError);
+  /**
+   * Загружает заголовки или предпросмотр файла.
+   */
   async function upload(f: File, headers: boolean) {
     B(true);
     try {
@@ -46,6 +56,9 @@ export function ImportPage({ go }: { go: Go }) {
       B(false);
     }
   }
+  /**
+   * Сбрасывает выбранный файл и шаги импорта.
+   */
   function reset() {
     M("add");
     R(undefined);
@@ -53,6 +66,9 @@ export function ImportPage({ go }: { go: Go }) {
     H(undefined);
     A(false);
   }
+  /**
+   * Применяет проверенный импорт после подтверждения.
+   */
   async function apply() {
     if (!confirm("Сохранить проверенные строки в базе?")) return;
     await applyImport(preview!.id);
@@ -60,6 +76,9 @@ export function ImportPage({ go }: { go: Go }) {
     S(rev + 1);
     notify("Импорт выполнен");
   }
+  /**
+   * Отменяет загрузку после подтверждения и обновляет историю.
+   */
   async function undo(id: number) {
     if (
       confirm(

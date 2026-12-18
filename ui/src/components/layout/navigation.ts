@@ -1,3 +1,7 @@
+/**
+ * Реестр страниц и правила их видимости по правам.
+ */
+
 import {
   FileSpreadsheet,
   History,
@@ -9,6 +13,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/**
+ * Идентификатор страницы приложения.
+ */
 export type PageId =
   | "home"
   | "registry"
@@ -18,13 +25,22 @@ export type PageId =
   | "audit"
   | "system";
 
+/**
+ * Группа страниц в боковом меню.
+ */
 export type PageGroup = "Рабочая область" | "Управление";
 
+/**
+ * Проверки прав для видимости страницы.
+ */
 export type PageAccess = {
   can: (key: string) => boolean;
   globalRight: (key: string) => boolean;
 };
 
+/**
+ * Описание страницы для меню и заголовка.
+ */
 export type PageConfig = {
   id: PageId;
   title: string;
@@ -33,6 +49,9 @@ export type PageConfig = {
   visible: (access: PageAccess) => boolean;
 };
 
+/**
+ * Список страниц в порядке меню.
+ */
 export const PAGES: readonly PageConfig[] = [
   {
     id: "home",
@@ -85,6 +104,11 @@ export const PAGES: readonly PageConfig[] = [
   },
 ];
 
+/**
+ * Возвращает название страницы для заголовка.
+ * @param id - Идентификатор страницы.
+ * @returns Название страницы или пустая строка.
+ */
 export function pageTitle(id: PageId): string {
   return PAGES.find((page) => page.id === id)?.title ?? "";
 }

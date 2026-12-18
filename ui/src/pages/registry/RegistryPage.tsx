@@ -1,3 +1,7 @@
+/**
+ * Страница реестра SIM-карт.
+ */
+
 import { useState as state } from "react";
 import { Download, Plus, Upload } from "lucide-react";
 import type { D, Go } from "../../domain/types";
@@ -20,6 +24,9 @@ import { BulkEditDialog } from "./BulkEditDialog";
 import { useRegistryPreferences } from "./useRegistryPreferences";
 import { useRegistryQuery } from "./useRegistryQuery";
 
+/**
+ * Показывает реестр, фильтры, сортировку, массовую правку и экспорт.
+ */
 export function RegistryPage({
   initial,
   go,
@@ -61,15 +68,24 @@ export function RegistryPage({
     gridRef,
   } = useRegistryQuery({ initial, rev, reportError });
   const cat = useData(getCatalog, rev, reportError);
+  /**
+   * Закрывает активный диалог и очищает выбранную карточку.
+   */
   function close() {
     M("");
     A(undefined);
   }
+  /**
+   * Закрывает диалог, обновляет реестр и показывает уведомление.
+   */
   function done() {
     close();
     R(rev + 1);
     notify("Изменения сохранены");
   }
+  /**
+   * Меняет сортировку по столбцу с поддержкой нескольких столбцов.
+   */
   function sortBy(col: number, multi: boolean) {
     const old = sort.find((t) => t.col === col),
       next = multi ? sort.filter((t) => t !== old) : [];
@@ -77,6 +93,9 @@ export function RegistryPage({
     setSort(next);
     setPage(0);
   }
+  /**
+   * Сбрасывает поиск, фильтры, сортировку и страницу.
+   */
   function reset() {
     setSearch("");
     setFilters([]);

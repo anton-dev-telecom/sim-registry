@@ -1,3 +1,7 @@
+/**
+ * Контекст авторизации, профиля и прав пользователя.
+ */
+
 import {
   createContext,
   ReactNode,
@@ -11,11 +15,17 @@ import { setUnauthorizedHandler } from "../api/client";
 import { getMe, logout as logoutRequest } from "../api/auth";
 import type { D } from "../domain/types";
 
+/**
+ * Состояние авторизации: загрузка, анонимный доступ или вход выполнен.
+ */
 type AuthState =
   | { status: "loading" }
   | { status: "anonymous" }
   | { status: "authenticated"; user: D };
 
+/**
+ * Значения контекста авторизации.
+ */
 export type AuthContextValue = {
   status: AuthState["status"];
   user: D;
@@ -28,6 +38,9 @@ export type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/**
+ * Провайдер состояния авторизации. Загружает пользователя и следит за истечением сеанса.
+ */
 export function AuthProvider({
   children,
   onError,
@@ -37,10 +50,16 @@ export function AuthProvider({
 }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
 
+  /**
+   * Переводит интерфейс в анонимное состояние без запроса к серверу.
+   */
   const expire = useCallback(() => {
     setState({ status: "anonymous" });
   }, []);
 
+  /**
+   * Перезагружает текущего пользователя и обновляет состояние входа.
+   */
   const refresh = useCallback(async () => {
     try {
       const user = await getMe();
@@ -67,11 +86,17 @@ export function AuthProvider({
     void refresh();
   }, [refresh]);
 
+  /**
+   * Завершает сеанс на сервере и очищает состояние входа.
+   */
   const logout = useCallback(async () => {
     await logoutRequest();
     expire();
   }, [expire]);
 
+  /**
+   * Формирует значения контекста и проверки прав.
+   */
   const value = useMemo<AuthContextValue>(() => {
     const user = state.status === "authenticated" ? state.user : {};
     const can = (key: string) =>
@@ -91,6 +116,11 @@ export function AuthProvider({
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+/**
+ * Возвращает контекст авторизации.
+ * @returns Текущее состояние входа, пользователь и проверки прав.
+ * @throws Error если хук вызван вне AuthProvider.
+ */
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) throw new Error("useAuth must be used within AuthProvider");

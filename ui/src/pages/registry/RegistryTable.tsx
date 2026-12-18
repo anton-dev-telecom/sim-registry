@@ -1,3 +1,7 @@
+/**
+ * Таблица реестра SIM-карт.
+ */
+
 import type {
   CSSProperties,
   PointerEvent as ReactPointerEvent,
@@ -8,6 +12,9 @@ import { fields, states, type Card, type CardsPage } from "../../domain/card";
 import type { D } from "../../domain/types";
 import { Empty } from "../../components/Empty";
 
+/**
+ * Показывает карточки с сортировкой, фильтрами, закреплением и изменением ширины.
+ */
 export function RegistryTable({
   conf,
   onConfChange,

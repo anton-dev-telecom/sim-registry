@@ -1,7 +1,14 @@
+/**
+ * Панель поиска, столбцов и фильтров реестра.
+ */
+
 import { Columns3, RefreshCw, Search, X } from "lucide-react";
 import { fields, modes } from "../../domain/card";
 import type { D } from "../../domain/types";
 
+/**
+ * Показывает поиск, выбор столбцов, обновление и текущие фильтры.
+ */
 export function RegistryToolbar({
   search,
   filters,

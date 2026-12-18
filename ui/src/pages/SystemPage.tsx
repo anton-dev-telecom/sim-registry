@@ -1,3 +1,7 @@
+/**
+ * Состояние системы и резервные копии.
+ */
+
 import { useState as state } from "react";
 import { HardDrive, RefreshCw } from "lucide-react";
 import { useData } from "../hooks/useData";
@@ -8,6 +12,9 @@ import { Do } from "../components/Do";
 import { Title } from "../components/Title";
 import { date, fmt } from "../utils/format";
 
+/**
+ * Показывает метрики PostgreSQL, резервные копии и создаёт новую копию.
+ */
 export function SystemPage() {
   const { notify, reportError } = useToast();
   const [rev, R] = state(0),

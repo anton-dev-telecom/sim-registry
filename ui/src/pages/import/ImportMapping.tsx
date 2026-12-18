@@ -1,8 +1,15 @@
+/**
+ * Сопоставление столбцов файла и полей карточки.
+ */
+
 import { FileCheck2 } from "lucide-react";
 import { fields } from "../../domain/card";
 import type { D } from "../../domain/types";
 import { Do } from "../../components/Do";
 
+/**
+ * Показывает режим импорта и списки сопоставления столбцов.
+ */
 export function ImportMapping({
   meta,
   mode,

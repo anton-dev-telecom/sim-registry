@@ -1,3 +1,7 @@
+/**
+ * Диалог смены пароля.
+ */
+
 import { useRef } from "react";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
@@ -5,6 +9,9 @@ import { changePassword } from "../api/auth";
 import { Dialog } from "../components/Dialog";
 import { Do } from "../components/Do";
 
+/**
+ * Диалог смены пароля. Запрашивает код при включённой двухфакторной защите.
+ */
 export function PasswordDialog({ close }: { close: () => void }) {
   const { user } = useAuth();
   const { notify } = useToast();

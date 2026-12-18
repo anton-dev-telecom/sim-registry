@@ -1,3 +1,7 @@
+/**
+ * Управление справочниками полей карточки.
+ */
+
 import { useState as state } from "react";
 import { Plus, X } from "lucide-react";
 import { useData } from "../hooks/useData";
@@ -10,6 +14,9 @@ import { Do } from "../components/Do";
 import { Empty } from "../components/Empty";
 import { Title } from "../components/Title";
 
+/**
+ * Показывает справочники и изменяет их при наличии права catalog.
+ */
 export function CatalogPage() {
   const { globalRight } = useAuth();
   const { reportError } = useToast();
@@ -17,11 +24,17 @@ export function CatalogPage() {
     [val, V] = state(""),
     [rev, R] = state(0),
     d = useData(getCatalog, rev, reportError);
+  /**
+   * Добавляет значение в выбранный справочник и обновляет список.
+   */
   async function add() {
     await addCatalogItem(val, j);
     V("");
     R(rev + 1);
   }
+  /**
+   * Удаляет значение из выбранного справочника и обновляет список.
+   */
   async function remove(name: string) {
     await deleteCatalogItem(name, j);
     V("");

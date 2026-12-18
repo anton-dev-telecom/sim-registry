@@ -1,7 +1,14 @@
+/**
+ * Диалог редактирования учётной записи.
+ */
+
 import type { Catalog, D } from "../../domain/types";
 import { Dialog } from "../../components/Dialog";
 import { Do } from "../../components/Do";
 
+/**
+ * Диалог логина, роли, подразделения, пароля и двухфакторной защиты.
+ */
 export function UserDialog({
   value: u,
   onChange: U,

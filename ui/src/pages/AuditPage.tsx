@@ -1,3 +1,7 @@
+/**
+ * Журнал действий с поиском и страницами.
+ */
+
 import { useCallback, useState as state } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { useData } from "../hooks/useData";
@@ -7,6 +11,9 @@ import { Title } from "../components/Title";
 import { EventsTable } from "../components/EventsTable";
 import { Pager } from "../components/Pager";
 
+/**
+ * Загружает и показывает журнал действий.
+ */
 export function AuditPage() {
   const { reportError } = useToast();
   const [p, P] = state(0),

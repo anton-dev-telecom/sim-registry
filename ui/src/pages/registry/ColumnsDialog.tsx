@@ -1,8 +1,15 @@
+/**
+ * Диалог настройки столбцов реестра.
+ */
+
 import { Pin } from "lucide-react";
 import { fields } from "../../domain/card";
 import type { D } from "../../domain/types";
 import { Dialog } from "../../components/Dialog";
 
+/**
+ * Показывает видимость и закрепление столбцов, а также сброс вида.
+ */
 export function ColumnsDialog({
   conf,
   visible,
