@@ -1,13 +1,13 @@
 /**
- * Поле ввода значения карточки SIM-карты.
+ * Поле выбора значения карточки SIM-карты.
  */
 
-import { states } from "../domain/card";
+import { sets, states } from "../domain/card";
 import type { D } from "../domain/types";
 import { useAuth } from "../state/AuthContext";
 
 /**
- * Поле значения карточки. Для статуса и подразделения показывает список.
+ * Поле значения карточки. Показывает список для статуса и полей справочников.
  */
 export function CardCombo({
   j,
@@ -23,43 +23,37 @@ export function CardCombo({
   cat?: D | null;
 }) {
   const { user } = useAuth();
-  if (j === 10 || j === 11)
+  if (j === 10 || sets.includes(j)) {
+    const items: D[] = cat?.[j] || [];
+    const options =
+      j === 10
+        ? [...states]
+        : j === 11 && user.Dept
+          ? [user.Dept]
+          : ["", ...items.map((a) => a.name)];
+    if (value && !options.includes(value)) options.push(value);
     return (
       <select
         disabled={disabled || (j === 11 && !!user.Dept)}
         value={value}
         onChange={(e) => set(e.target.value)}
       >
-        {(j === 10
-          ? states
-          : user.Dept
-            ? [user.Dept]
-            : ["", ...(cat?.[11] || []).map((a: D) => a.name)]
-        ).map((v) => (
+        {options.map((v) => (
           <option key={v} value={v}>
-            {v || "Без подразделения"}
+            {v || (j === 11 ? "Без подразделения" : "Не указано")}
           </option>
         ))}
       </select>
     );
+  }
   return (
-    <>
-      <input
-        list={"v" + j}
-        disabled={disabled}
-        value={value}
-        onChange={(e) => set(e.target.value)}
-        required={j === 1}
-        pattern={j === 1 ? "[0-9]{10}" : undefined}
-        placeholder={j === 1 ? "10 цифр" : j === 3 ? "10.0.0.1" : ""}
-      />
-      {cat?.[j] && (
-        <datalist id={"v" + j}>
-          {cat[j].map((a: D) => (
-            <option key={a.name}>{a.name}</option>
-          ))}
-        </datalist>
-      )}
-    </>
+    <input
+      disabled={disabled}
+      value={value}
+      onChange={(e) => set(e.target.value)}
+      required={j === 1}
+      pattern={j === 1 ? "[0-9]{10}" : undefined}
+      placeholder={j === 1 ? "10 цифр" : j === 3 ? "10.0.0.1" : ""}
+    />
   );
 }
