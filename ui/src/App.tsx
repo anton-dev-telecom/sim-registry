@@ -30,7 +30,6 @@ import {
   Filter,
   Columns3,
   Pin,
-  Check,
   ShieldCheck,
   HardDrive,
   ArrowLeft,
@@ -45,7 +44,6 @@ import {
   KeyRound,
   CloudUpload,
   FileCheck2,
-  AlertCircle,
 } from "lucide-react";
 import { useData } from "./hooks/useData";
 import type {
@@ -66,6 +64,7 @@ import {
 } from "./domain/card";
 import { perms } from "./domain/permissions";
 import { AuthProvider, useAuth } from "./state/AuthContext";
+import { ToastProvider, useToast } from "./state/ToastContext";
 import { changePassword, login, saveOtp } from "./api/auth";
 import {
   bulkEdit,
@@ -112,15 +111,6 @@ const date = (v: string) =>
     dateStyle: "short",
     timeStyle: "short",
   });
-let notify: (t: string, err?: boolean) => void;
-function error(e: unknown) {
-  const message = e instanceof Error ? e.message : "";
-  if (document.querySelector("dialog[open]")) {
-    alert(message);
-    return;
-  }
-  notify(message || "Нет подключения к серверу", true);
-}
 function Dialog(p: {
   title: string;
   close: () => void;
@@ -154,6 +144,7 @@ function Do({
   primary?: boolean;
   disabled?: boolean;
 }) {
+  const { reportError } = useToast();
   const [busy, set] = state(false);
   return (
     <button
@@ -165,7 +156,7 @@ function Do({
         try {
           await task();
         } catch (e) {
-          error(e);
+          reportError(e);
         } finally {
           set(false);
         }
@@ -186,6 +177,7 @@ function Brand() {
   );
 }
 function Login({ reload }: { reload: () => void }) {
+  const { reportError } = useToast();
   const [otp, set] = state(false),
     [busy, wait] = state(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -196,7 +188,7 @@ function Login({ reload }: { reload: () => void }) {
       if (d.challenge) set(true);
       else reload();
     } catch (e) {
-      error(e);
+      reportError(e);
     } finally {
       wait(false);
     }
@@ -240,6 +232,7 @@ function Login({ reload }: { reload: () => void }) {
 }
 function OTP({ close }: { close: () => void }) {
   const { user, refresh } = useAuth();
+  const { notify } = useToast();
   const [secret] = state(() =>
     Array.from(
       crypto.getRandomValues(new Uint8Array(32)),
@@ -289,6 +282,7 @@ function OTP({ close }: { close: () => void }) {
 }
 function Password({ close }: { close: () => void }) {
   const { user } = useAuth();
+  const { notify } = useToast();
   const f = ref<HTMLFormElement>(null);
   return (
     <Dialog title="Смена пароля" close={close} small>
@@ -323,28 +317,28 @@ function Password({ close }: { close: () => void }) {
 }
 export function App() {
   return (
-    <AuthProvider onError={error}>
+    <ToastProvider>
+      <AuthRoot />
+    </ToastProvider>
+  );
+}
+function AuthRoot() {
+  const { reportError } = useToast();
+  return (
+    <AuthProvider onError={reportError}>
       <AppContent />
     </AuthProvider>
   );
 }
 function AppContent() {
   const { status, user, refresh, logout, can, globalRight } = useAuth();
+  const { reportError } = useToast();
   const [page, P] = state(0),
     [filter, F] = state<D | null>(null),
     [night, N] = state(localStorage.theme === "dark"),
     [mobile, B] = state(false),
     [pass, W] = state(false),
-    [otp, O] = state(false),
-    [msg, T] = state<{ t: string; err: boolean } | null>(null),
-    timer = ref<number>(0);
-  effect(() => {
-    notify = (t, err = false) => {
-      clearTimeout(timer.current);
-      T({ t, err });
-      timer.current = window.setTimeout(() => T(null), err ? 7000 : 3300);
-    };
-  }, []);
+    [otp, O] = state(false);
   effect(() => {
     if (status === "anonymous") {
       // Clear the previous session view after logout or 401.
@@ -417,7 +411,7 @@ function AppContent() {
                 <ShieldCheck />
                 Защита входа
               </button>
-              <button onClick={() => logout().catch(error)}>
+              <button onClick={() => logout().catch(reportError)}>
                 <LogOut />
                 Выйти
               </button>
@@ -470,15 +464,6 @@ function AppContent() {
           {otp && <OTP close={() => O(false)} />}
         </div>
       )}
-      {msg && (
-        <div
-          onClick={() => T(null)}
-          className={"toast " + (msg.err ? "error" : "")}
-        >
-          {msg.err ? <AlertCircle /> : <Check />}
-          {msg.t}
-        </div>
-      )}
     </>
   );
 }
@@ -495,8 +480,9 @@ function Empty({ t = "Здесь пока нет записей" }: { t?: string
   return <div className="empty">{t}</div>;
 }
 function Home({ go }: { go: Go }) {
+  const { reportError } = useToast();
   const [rev, R] = state(0),
-    d = useData(getSummary, rev, error);
+    d = useData(getSummary, rev, reportError);
   if (!d) return <Empty t="Загрузка обзора…" />;
   const count = (s: string) => d.status.find((r: D) => r.label === s)?.n || 0,
     total = d.status.reduce((a: number, r: D) => a + r.n, 0);
@@ -675,12 +661,13 @@ function Events({ rows }: { rows: D[] }) {
   );
 }
 function Audit() {
+  const { reportError } = useToast();
   const [p, P] = state(0),
     [t, T] = state(""),
     [term, S] = state(""),
     [rev, R] = state(0);
   const loadAudit = useCallback(() => listAudit(p, term), [p, term]);
-  const data = useData(loadAudit, rev, error);
+  const data = useData(loadAudit, rev, reportError);
   return (
     <>
       <Title text="Журнал действий">
@@ -806,6 +793,7 @@ function Edit({
   cat: D | null;
 }) {
   const { can } = useAuth();
+  const { reportError } = useToast();
   const [v, V] = state([...card.V]),
     [hist, H] = state<CardHistory>(),
     [busy, B] = state(false),
@@ -818,7 +806,7 @@ function Edit({
       await saveCard({ ...card, V: v });
       done();
     } catch (e) {
-      error(e);
+      reportError(e);
     } finally {
       B(false);
     }
@@ -889,6 +877,7 @@ function Choice({
   apply: (filter: D | null) => void;
   close: () => void;
 }) {
+  const { reportError } = useToast();
   const [op, S] = state(old?.op || "contains"),
     [v, V] = state(old?.value || ""),
     [values, L] = state<string[]>(old?.values || []),
@@ -901,13 +890,13 @@ function Choice({
           .then((d) => {
             if (active) O(d);
           })
-          .catch(error);
+          .catch(reportError);
     }, 200);
     return () => {
       active = false;
       clearTimeout(t);
     };
-  }, [op, v]);
+  }, [op, v, reportError]);
   return (
     <Dialog title={fields[j]} small close={close}>
       <form
@@ -981,6 +970,7 @@ function Choice({
 }
 function Registry({ initial, go }: { initial: D | null; go: Go }) {
   const { user, can } = useAuth();
+  const { notify, reportError } = useToast();
   const key = "tbl3." + user.Login;
   const [conf, C] = state<D>(
       () =>
@@ -1003,7 +993,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
     [selected, L] = state<Card[]>([]),
     [val, V] = state(""),
     [busy, B] = state(false);
-  const cat = useData(getCatalog, rev, error),
+  const cat = useData(getCatalog, rev, reportError),
     grid = ref<HTMLDivElement>(null);
   effect(() => {
     localStorage.setItem(key, JSON.stringify(conf));
@@ -1024,7 +1014,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
               if (grid.current) grid.current.scrollTop = 0;
             }
           })
-          .catch(error)
+          .catch(reportError)
           .finally(() => {
             if (on) B(false);
           }),
@@ -1034,7 +1024,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
       on = false;
       clearTimeout(timer);
     };
-  }, [search, filters, sort, page, rev]);
+  }, [search, filters, sort, page, rev, reportError]);
   function close() {
     M("");
     A(undefined);
@@ -1430,6 +1420,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
 }
 function Import({ go }: { go: Go }) {
   const { can, globalRight } = useAuth();
+  const { notify, reportError } = useToast();
   const [file, F] = state<File>(),
     [meta, H] = state<D>(),
     [mode, M] = state("add"),
@@ -1437,7 +1428,7 @@ function Import({ go }: { go: Go }) {
     [applied, A] = state(false),
     [rev, S] = state(0),
     [busy, B] = state(false);
-  const history = useData(getBatches, rev, error);
+  const history = useData(getBatches, rev, reportError);
   async function upload(f: File, headers: boolean) {
     B(true);
     try {
@@ -1452,7 +1443,7 @@ function Import({ go }: { go: Go }) {
         if (d.duplicates) await downloadReport(d.id, "duplicates");
       }
     } catch (e) {
-      error(e);
+      reportError(e);
     } finally {
       B(false);
     }
@@ -1733,10 +1724,11 @@ function Import({ go }: { go: Go }) {
 }
 function Catalog() {
   const { globalRight } = useAuth();
+  const { reportError } = useToast();
   const [j, J] = state(4),
     [val, V] = state(""),
     [rev, R] = state(0),
-    d = useData(getCatalog, rev, error);
+    d = useData(getCatalog, rev, reportError);
   async function add() {
     await addCatalogItem(val, j);
     V("");
@@ -1801,12 +1793,13 @@ function Catalog() {
 }
 function Admin() {
   const { user } = useAuth();
+  const { notify, reportError } = useToast();
   const [rev, R] = state(0),
     [tab, T] = state(0),
     [u, U] = state<D>(),
     [role, L] = state<D>(),
-    d = useData(getAdmin, rev, error),
-    cat = useData(getCatalog, rev, error);
+    d = useData(getAdmin, rev, reportError),
+    cat = useData(getCatalog, rev, reportError);
   function done() {
     U(undefined);
     L(undefined);
@@ -2031,8 +2024,9 @@ function Admin() {
   );
 }
 function System() {
+  const { notify, reportError } = useToast();
   const [rev, R] = state(0),
-    d = useData(getSystem, rev, error);
+    d = useData(getSystem, rev, reportError);
   return (
     <>
       <Title text="Состояние системы">
