@@ -33,6 +33,9 @@
 - Migrations are embedded goose SQL files in `migrations/NNN_*.sql`; add new numbered migrations rather than editing released ones.
 - `deploy/` contains native deployment templates (`sim-register.service`, `register-service.ps1`), `Create.sql` and `sim.conf.example`; Prometheus/Grafana examples live in `docs/monitoring/`. Never commit `sim.conf`.
 
+## Documentation
+- Write documentation and instructions in the ASD-STE100 Simplified Technical English style: short sentences (no more than 20 words for procedures and 25 for descriptions), active voice, imperative mood for steps, one instruction per sentence, consistent terminology, and simple wording. Preserve exact Russian UI labels and user-facing strings.
+
 ## API and domain conventions
 - User-facing strings (UI, API errors, audit actions, Excel headers, statuses, roles) are Russian; preserve wording when editing existing flows.
 - `internal/cards/cards.go` defines the 13 card fields as parallel `Fields` (Russian headers), `cols` (DB columns), and `Row` indices. Schema changes must stay aligned across migrations, validation, import/export, OpenAPI (`docs/openapi.yaml`), and UI.
