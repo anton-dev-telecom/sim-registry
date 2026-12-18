@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Layout and entrypoints
-- Single Go `package main` (module `registry3`, Go 1.24.4). No framework or router library: routes are switched in `handle()` in `main.go`; domain handlers live in `auth.go`, `cards.go` (validation/query/catalog/history), `imports.go` (Excel preview/apply/undo/reports), `backups.go`.
+- Single Go `package main` (module `registry3`, Go 1.27.5). No framework or router library: routes are switched in `handle()` in `main.go`; domain handlers live in `auth.go`, `cards.go` (validation/query/catalog/history), `imports.go` (Excel preview/apply/undo/reports), `backups.go`.
 - `main.go` embeds `web`, `migrations`, and `docs/openapi.yaml` via `//go:embed`. Server changes that touch static files or migrations require rebuilding the binary; there are no runtime asset files.
 - UI source is `ui/app.tsx` + `ui/app.css`; the only tracked file in `web/` is `index.html`. `web/app.js`, `web/app.css`, and `web/*.woff2` are generated and gitignored — never hand-edit them and always build the UI before `go build`/before committing UI changes.
 - Runtime needs PostgreSQL 14+ with `pg_trgm`, and `pg_dump` matching the server major version.
