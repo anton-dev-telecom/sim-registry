@@ -476,7 +476,10 @@ func (Service) RevokeSession(ctx context.Context, actor core.Actor, sessionID st
 	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
 		var login string
 		if err := tx.QueryRowContext(ctx, "DELETE FROM sessions WHERE left(token,20)=$1 RETURNING login", sessionID).Scan(&login); err != nil {
-			return err
+			if errors.Is(err, sql.ErrNoRows) {
+				return core.Problem{Code: 400, Msg: "Сеанс не найден"}
+			}
+			return core.ToProblem(err)
 		}
 		return tx.Audit(ctx, "Завершение сеанса", login)
 	})

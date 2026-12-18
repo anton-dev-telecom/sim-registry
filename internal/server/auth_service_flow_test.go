@@ -371,15 +371,35 @@ func TestAuthServiceAccountFlows(t *testing.T) {
 		}
 	})
 
-	t.Run("revoke unknown session rolls back with 500", func(t *testing.T) {
+	t.Run("revoke unknown session rolls back with 400", func(t *testing.T) {
 		cfg := &stubDBConfig{
 			queryRowsByMatch: map[string][][]driver.Value{
 				"UPDATE sessions SET seen=now()": sessionRow,
 			},
 		}
 		useStubDB(t, cfg)
-		silenceLogs(t)
 		req := newAuthTestRequest(http.MethodDelete, "/api/sessions", `{"id":"missing"}`, "tok")
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, req)
+
+		assertPlainError(t, rec, http.StatusBadRequest, "Сеанс не найден\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d, want 0 and 1", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+	})
+
+	t.Run("revoke session database error returns 500 and rolls back", func(t *testing.T) {
+		silenceLogs(t)
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()": sessionRow,
+			},
+			queryErrByMatch: map[string]error{
+				"DELETE FROM sessions WHERE left(token,20)=$1": &fakeSQLError{state: "08006"},
+			},
+		}
+		useStubDB(t, cfg)
+		req := newAuthTestRequest(http.MethodDelete, "/api/sessions", `{"id":"abcdef0123456789abcd"}`, "tok")
 		rec := httptest.NewRecorder()
 		Handler(testAssets()).ServeHTTP(rec, req)
 

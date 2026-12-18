@@ -35,6 +35,7 @@ func (e *fakeSQLError) SQLState() string { return e.state }
 type stubDBConfig struct {
 	pingErr          error
 	queryErr         error
+	queryErrByMatch  map[string]error
 	queryRows        [][]driver.Value
 	queryRowsByMatch map[string][][]driver.Value
 	execErr          error
@@ -122,6 +123,11 @@ func (c *stubConn) Ping(_ context.Context) error { return c.cfg.pingErr }
 // QueryContext записывает запрос и возвращает настроенные строки или ошибку запроса.
 func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	c.cfg.recordQuery(query, args)
+	for match, err := range c.cfg.queryErrByMatch {
+		if strings.Contains(query, match) {
+			return nil, err
+		}
+	}
 	if c.cfg.queryErr != nil {
 		return nil, c.cfg.queryErr
 	}

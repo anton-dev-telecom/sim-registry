@@ -2,7 +2,9 @@ package cards
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -197,7 +199,10 @@ func existing(ctx context.Context, tx *core.TxSession, c Card) (Row, error) {
 	var a []string
 	err := tx.QueryRowContext(ctx, "SELECT vals FROM phone_numbers WHERE id=$1 AND version=$2 AND NOT removed AND ($3='' OR dept=$3)", c.ID, c.Version, tx.Actor().Dept).Scan(pq.Array(&a))
 	if err != nil {
-		return Row{}, core.Problem{Code: 409, Msg: "Карточка изменилась или недоступна. Обновите список."}
+		if errors.Is(err, sql.ErrNoRows) {
+			return Row{}, core.Problem{Code: 409, Msg: "Карточка изменилась или недоступна. Обновите список."}
+		}
+		return Row{}, core.ToProblem(err)
 	}
 	return Row(a), nil
 }

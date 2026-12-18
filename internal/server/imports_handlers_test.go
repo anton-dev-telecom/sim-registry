@@ -842,6 +842,35 @@ func TestImportsReportHandler(t *testing.T) {
 	})
 }
 
+// TestImportsServiceLoadPlanErrors проверяет реальный imports.Service:
+// отсутствие предпросмотра даёт прежний 400, ошибка БД — 500.
+func TestImportsServiceLoadPlanErrors(t *testing.T) {
+	actor := core.Actor{Login: "operator", Rights: []string{"import"}}
+
+	t.Run("database error returns 500 instead of 400", func(t *testing.T) {
+		silenceLogs(t)
+		cfg := &stubDBConfig{
+			queryErrByMatch: map[string]error{
+				"SELECT payload FROM previews": &fakeSQLError{state: "08006"},
+			},
+		}
+		useStubDB(t, cfg)
+		req := newAuthTestRequest(http.MethodGet, "/api/report?id=preview-1&type=duplicates", "", "")
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Report, req)
+		assertPlainError(t, rec, http.StatusInternalServerError, core.ErrMsgInternal+"\n")
+		if rec.Header().Get("Content-Disposition") != "" {
+			t.Fatal("error response must not set Content-Disposition")
+		}
+	})
+
+	t.Run("missing preview returns 400 stale message", func(t *testing.T) {
+		useStubDB(t, &stubDBConfig{})
+		req := newAuthTestRequest(http.MethodGet, "/api/report?id=missing&type=duplicates", "", "")
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Report, req)
+		assertPlainError(t, rec, http.StatusBadRequest, "Проверьте файл заново. Предпросмотр устарел\n")
+	})
+}
+
 // TestImportsRoutesWithStubService проверяет сквозную маршрутизацию всех 5
 // import-маршрутов через newMux: requireAuth загружает актора, обработчики
 // вызывают подменённый ImportsService, без сеанса возвращается 401.

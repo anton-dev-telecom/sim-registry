@@ -583,6 +583,30 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 		}
 	})
 
+	t.Run("update database error returns 500 and rolls back", func(t *testing.T) {
+		silenceLogs(t)
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()": {{"operator", "Оператор", "Запад", "{edit}", false}},
+			},
+			queryErrByMatch: map[string]error{
+				"SELECT vals FROM phone_numbers WHERE id=$1": &fakeSQLError{state: "08006"},
+			},
+		}
+		useStubDB(t, cfg)
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, newAuthTestRequest(http.MethodPut, "/api/cards", cardRequestBody(t, 7, 3, oldRow), "tok"))
+		assertPlainError(t, rec, http.StatusInternalServerError, core.ErrMsgInternal+"\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		for _, ex := range cfg.recordedExecs() {
+			if strings.Contains(ex.query, "CREATE TEMP TABLE pending") {
+				t.Fatalf("write must not run after database error: %q", ex.query)
+			}
+		}
+	})
+
 	t.Run("update rejects missing version, clean errors and forbidden rows", func(t *testing.T) {
 		cases := []struct {
 			name       string

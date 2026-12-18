@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -363,7 +365,10 @@ func (Service) loadPlan(ctx context.Context, actor core.Actor, token, id string)
 	var raw []byte
 	var p Plan
 	if err := core.DB.QueryRowContext(ctx, "SELECT payload FROM previews WHERE id=$1 AND owner_hash=$2 AND created>now()-interval '30 min'", id, token).Scan(&raw); err != nil {
-		return Plan{}, core.Problem{Code: 400, Msg: "Проверьте файл заново. Предпросмотр устарел"}
+		if errors.Is(err, sql.ErrNoRows) {
+			return Plan{}, core.Problem{Code: 400, Msg: "Проверьте файл заново. Предпросмотр устарел"}
+		}
+		return Plan{}, core.ToProblem(err)
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return Plan{}, core.ToProblem(err)
