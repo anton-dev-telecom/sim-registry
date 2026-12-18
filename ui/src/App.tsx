@@ -59,7 +59,6 @@ import {
 import { perms } from "./domain/permissions";
 import { AuthProvider, useAuth } from "./state/AuthContext";
 import { ToastProvider, useToast } from "./state/ToastContext";
-import { changePassword, login, saveOtp } from "./api/auth";
 import {
   bulkEdit,
   exportCards,
@@ -93,146 +92,10 @@ import { Empty } from "./components/Empty";
 import { Title } from "./components/Title";
 import { Pager } from "./components/Pager";
 import { date, EventsTable } from "./components/EventsTable";
+import { LoginPage } from "./auth/LoginPage";
+import { PasswordDialog } from "./auth/PasswordDialog";
+import { OtpDialog } from "./auth/OtpDialog";
 const fmt = (n: number) => n.toLocaleString("ru-RU");
-function Login({ reload }: { reload: () => void }) {
-  const { reportError } = useToast();
-  const [otp, set] = state(false),
-    [busy, wait] = state(false);
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    wait(true);
-    try {
-      const d = await login(e.currentTarget);
-      if (d.challenge) set(true);
-      else reload();
-    } catch (e) {
-      reportError(e);
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <div className="login">
-      <form onSubmit={submit}>
-        <Brand />
-        <h1>Вход в систему</h1>
-        <label>
-          Логин
-          <input name="login" autoFocus autoComplete="username" required />
-        </label>
-        <label>
-          Пароль
-          <input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </label>
-        {otp && (
-          <label>
-            Код из приложения
-            <input
-              autoComplete="one-time-code"
-              name="code"
-              pattern="[0-9]{6}"
-              autoFocus
-              required
-            />
-          </label>
-        )}
-        <button disabled={busy} className="primary">
-          {busy ? "Проверка…" : "Войти"} <ChevronRight />
-        </button>
-      </form>
-    </div>
-  );
-}
-function OTP({ close }: { close: () => void }) {
-  const { user, refresh } = useAuth();
-  const { notify } = useToast();
-  const [secret] = state(() =>
-    Array.from(
-      crypto.getRandomValues(new Uint8Array(32)),
-      (n) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[n % 32],
-    ).join(""),
-  );
-  const [code, C] = state(""),
-    [password, P] = state("");
-  return (
-    <Dialog title="Двухфакторная защита" close={close} small>
-      {user.OTP ? (
-        <p>Для отключения введите текущий пароль и код.</p>
-      ) : (
-        <>
-          <p>
-            Добавьте в приложение-аутентификатор ключ для {user.Login}. Выберите
-            код по времени, 6 цифр, SHA-1, 30 секунд.
-          </p>
-          <code>{secret}</code>
-        </>
-      )}
-      <label>
-        Пароль
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => P(e.target.value)}
-        />
-      </label>
-      <label>
-        Одноразовый код
-        <input value={code} onChange={(e) => C(e.target.value)} />
-      </label>
-      <Do
-        primary
-        task={async () => {
-          await saveOtp({ secret, code, password });
-          await refresh();
-          close();
-          notify("Настройки обновлены");
-        }}
-      >
-        {user.OTP ? "Отключить" : "Включить"}
-      </Do>
-    </Dialog>
-  );
-}
-function Password({ close }: { close: () => void }) {
-  const { user } = useAuth();
-  const { notify } = useToast();
-  const f = ref<HTMLFormElement>(null);
-  return (
-    <Dialog title="Смена пароля" close={close} small>
-      <form ref={f} onSubmit={(e) => e.preventDefault()}>
-        <label>
-          Текущий пароль
-          <input name="current" type="password" />
-        </label>
-        <label>
-          Новый пароль · от {user.Min} символов
-          <input name="password" type="password" />
-        </label>
-        {user.OTP && (
-          <label>
-            Код подтверждения
-            <input name="code" />
-          </label>
-        )}
-        <Do
-          primary
-          task={async () => {
-            await changePassword(f.current!);
-            close();
-            notify("Пароль изменён");
-          }}
-        >
-          Сохранить
-        </Do>
-      </form>
-    </Dialog>
-  );
-}
 export function App() {
   return (
     <ToastProvider>
@@ -282,7 +145,7 @@ function AppContent() {
       {status === "loading" ? (
         <p>Подключение…</p>
       ) : status === "anonymous" ? (
-        <Login reload={refresh} />
+        <LoginPage reload={refresh} />
       ) : (
         <div className={"shell " + (mobile ? "mobile" : "")}>
           <aside>
@@ -372,8 +235,8 @@ function AppContent() {
               )}
             </section>
           </main>
-          {pass && <Password close={() => W(false)} />}
-          {otp && <OTP close={() => O(false)} />}
+          {pass && <PasswordDialog close={() => W(false)} />}
+          {otp && <OtpDialog close={() => O(false)} />}
         </div>
       )}
     </>
