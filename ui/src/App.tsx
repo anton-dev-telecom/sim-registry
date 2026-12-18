@@ -65,14 +65,8 @@ import {
   type CardsPage,
 } from "./domain/card";
 import { perms } from "./domain/permissions";
-import { setUnauthorizedHandler } from "./api/client";
-import {
-  changePassword,
-  getMe,
-  login,
-  logout,
-  saveOtp,
-} from "./api/auth";
+import { AuthProvider, useAuth } from "./state/AuthContext";
+import { changePassword, login, saveOtp } from "./api/auth";
 import {
   bulkEdit,
   exportCards,
@@ -118,15 +112,7 @@ const date = (v: string) =>
     dateStyle: "short",
     timeStyle: "short",
   });
-let me: D = {},
-  notify: (t: string, err?: boolean) => void,
-  expire: () => void;
-function can(k: string) {
-  return me.Rights?.includes("*") || me.Rights?.includes(k);
-}
-function globalRight(k: string) {
-  return !me.Dept && can(k);
-}
+let notify: (t: string, err?: boolean) => void;
 function error(e: unknown) {
   const message = e instanceof Error ? e.message : "";
   if (document.querySelector("dialog[open]")) {
@@ -253,6 +239,7 @@ function Login({ reload }: { reload: () => void }) {
   );
 }
 function OTP({ close }: { close: () => void }) {
+  const { user, refresh } = useAuth();
   const [secret] = state(() =>
     Array.from(
       crypto.getRandomValues(new Uint8Array(32)),
@@ -263,12 +250,12 @@ function OTP({ close }: { close: () => void }) {
     [password, P] = state("");
   return (
     <Dialog title="Двухфакторная защита" close={close} small>
-      {me.OTP ? (
+      {user.OTP ? (
         <p>Для отключения введите текущий пароль и код.</p>
       ) : (
         <>
           <p>
-            Добавьте в приложение-аутентификатор ключ для {me.Login}. Выберите
+            Добавьте в приложение-аутентификатор ключ для {user.Login}. Выберите
             код по времени, 6 цифр, SHA-1, 30 секунд.
           </p>
           <code>{secret}</code>
@@ -290,17 +277,18 @@ function OTP({ close }: { close: () => void }) {
         primary
         task={async () => {
           await saveOtp({ secret, code, password });
-          me.OTP = !me.OTP;
+          await refresh();
           close();
           notify("Настройки обновлены");
         }}
       >
-        {me.OTP ? "Отключить" : "Включить"}
+        {user.OTP ? "Отключить" : "Включить"}
       </Do>
     </Dialog>
   );
 }
 function Password({ close }: { close: () => void }) {
+  const { user } = useAuth();
   const f = ref<HTMLFormElement>(null);
   return (
     <Dialog title="Смена пароля" close={close} small>
@@ -310,10 +298,10 @@ function Password({ close }: { close: () => void }) {
           <input name="current" type="password" />
         </label>
         <label>
-          Новый пароль · от {me.Min} символов
+          Новый пароль · от {user.Min} символов
           <input name="password" type="password" />
         </label>
-        {me.OTP && (
+        {user.OTP && (
           <label>
             Код подтверждения
             <input name="code" />
@@ -334,8 +322,15 @@ function Password({ close }: { close: () => void }) {
   );
 }
 export function App() {
-  const [user, U] = state<D | null>(null),
-    [page, P] = state(0),
+  return (
+    <AuthProvider onError={error}>
+      <AppContent />
+    </AuthProvider>
+  );
+}
+function AppContent() {
+  const { status, user, refresh, logout, can, globalRight } = useAuth();
+  const [page, P] = state(0),
     [filter, F] = state<D | null>(null),
     [night, N] = state(localStorage.theme === "dark"),
     [mobile, B] = state(false),
@@ -349,28 +344,17 @@ export function App() {
       T({ t, err });
       timer.current = window.setTimeout(() => T(null), err ? 7000 : 3300);
     };
-    expire = () => {
-      U({});
+  }, []);
+  effect(() => {
+    if (status === "anonymous") {
+      // Clear the previous session view after logout or 401.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       P(0);
+      F(null);
       O(false);
       W(false);
-      F(null);
-    };
-    setUnauthorizedHandler(expire);
-    return () => setUnauthorizedHandler(null);
-  }, []);
-  function reload() {
-    getMe()
-      .then((d) => {
-        me = d;
-        U(d);
-      })
-      .catch((e) => {
-        expire();
-        if (!e.message.includes("Сеанс")) error(e);
-      });
-  }
-  effect(reload, []);
+    }
+  }, [status]);
   effect(() => {
     document.documentElement.dataset.theme = night ? "dark" : "light";
     localStorage.theme = night ? "dark" : "light";
@@ -391,10 +375,10 @@ export function App() {
   ];
   return (
     <>
-      {!user ? (
+      {status === "loading" ? (
         <p>Подключение…</p>
-      ) : !user.Login ? (
-        <Login reload={reload} />
+      ) : status === "anonymous" ? (
+        <Login reload={refresh} />
       ) : (
         <div className={"shell " + (mobile ? "mobile" : "")}>
           <aside>
@@ -433,9 +417,7 @@ export function App() {
                 <ShieldCheck />
                 Защита входа
               </button>
-              <button
-                onClick={() => logout().then(expire).catch(error)}
-              >
+              <button onClick={() => logout().catch(error)}>
                 <LogOut />
                 Выйти
               </button>
@@ -771,17 +753,18 @@ function Combo({
   disabled?: boolean;
   cat?: D | null;
 }) {
+  const { user } = useAuth();
   if (j === 10 || j === 11)
     return (
       <select
-        disabled={disabled || (j === 11 && !!me.Dept)}
+        disabled={disabled || (j === 11 && !!user.Dept)}
         value={value}
         onChange={(e) => set(e.target.value)}
       >
         {(j === 10
           ? states
-          : me.Dept
-            ? [me.Dept]
+          : user.Dept
+            ? [user.Dept]
             : ["", ...(cat?.[11] || []).map((a: D) => a.name)]
         ).map((v) => (
           <option key={v} value={v}>
@@ -822,6 +805,7 @@ function Edit({
   done: () => void;
   cat: D | null;
 }) {
+  const { can } = useAuth();
   const [v, V] = state([...card.V]),
     [hist, H] = state<CardHistory>(),
     [busy, B] = state(false),
@@ -996,7 +980,8 @@ function Choice({
   );
 }
 function Registry({ initial, go }: { initial: D | null; go: Go }) {
-  const key = "tbl3." + me.Login;
+  const { user, can } = useAuth();
+  const key = "tbl3." + user.Login;
   const [conf, C] = state<D>(
       () =>
         JSON.parse(localStorage.getItem(key) || "null") || {
@@ -1141,7 +1126,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
             onClick={() => {
               const v = Array(13).fill("");
               v[10] = states[0];
-              v[11] = me.Dept;
+              v[11] = user.Dept;
               A({ ID: 0, Version: 0, V: v });
             }}
           >
@@ -1415,7 +1400,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
               }}
             >
               {order
-                .filter((i) => i !== 1 && i !== 2 && !(i === 11 && me.Dept))
+                .filter((i) => i !== 1 && i !== 2 && !(i === 11 && user.Dept))
                 .map((i) => (
                   <option value={i} key={i}>
                     {fields[i]}
@@ -1444,6 +1429,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
   );
 }
 function Import({ go }: { go: Go }) {
+  const { can, globalRight } = useAuth();
   const [file, F] = state<File>(),
     [meta, H] = state<D>(),
     [mode, M] = state("add"),
@@ -1746,6 +1732,7 @@ function Import({ go }: { go: Go }) {
   );
 }
 function Catalog() {
+  const { globalRight } = useAuth();
   const [j, J] = state(4),
     [val, V] = state(""),
     [rev, R] = state(0),
@@ -1813,6 +1800,7 @@ function Catalog() {
   );
 }
 function Admin() {
+  const { user } = useAuth();
   const [rev, R] = state(0),
     [tab, T] = state(0),
     [u, U] = state<D>(),
@@ -1868,7 +1856,7 @@ function Admin() {
               {!r.enabled && "· Отключён"}
               <span className="grow" />
               <button
-                disabled={me.Login === r.login}
+                disabled={user.Login === r.login}
                 onClick={() => U({ ...r, existing: true })}
               >
                 Изменить
@@ -1963,7 +1951,7 @@ function Admin() {
           )}
           {!u.directory && (
             <label>
-              Пароль · от {me.Min} символов
+              Пароль · от {user.Min} символов
               <input
                 type="password"
                 autoComplete="new-password"
