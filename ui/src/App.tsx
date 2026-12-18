@@ -5,8 +5,6 @@ import React, {
   FormEvent,
 } from "react";
 import {
-  Table2,
-  FileSpreadsheet,
   History,
   LogOut,
   Sun,
@@ -24,14 +22,10 @@ import {
   Columns3,
   Pin,
   ShieldCheck,
-  ArrowLeft,
-  Undo2,
   Upload,
   Menu,
   Boxes,
   KeyRound,
-  CloudUpload,
-  FileCheck2,
 } from "lucide-react";
 import { useData } from "./hooks/useData";
 import type {
@@ -60,14 +54,6 @@ import {
 } from "./api/cards";
 import { getCatalog } from "./api/catalog";
 import {
-  applyImport,
-  downloadReport,
-  getBatches,
-  previewHeaders,
-  previewImport,
-  undoImport,
-} from "./api/imports";
-import {
   PAGES,
   pageTitle,
   type PageId,
@@ -88,6 +74,7 @@ import { AuditPage } from "./pages/AuditPage";
 import { CatalogPage } from "./pages/CatalogPage";
 import { SystemPage } from "./pages/SystemPage";
 import { AdminPage } from "./pages/admin/AdminPage";
+import { ImportPage } from "./pages/import/ImportPage";
 export function App() {
   return (
     <ToastProvider>
@@ -215,7 +202,7 @@ function AppContent() {
               ) : page === "registry" ? (
                 <Registry initial={filter} go={go} />
               ) : page === "import" ? (
-                <Import go={go} />
+                <ImportPage go={go} />
               ) : page === "catalog" ? (
                 <CatalogPage />
               ) : page === "users" ? (
@@ -922,310 +909,6 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
           </Do>
         </Dialog>
       )}
-    </>
-  );
-}
-function Import({ go }: { go: Go }) {
-  const { can, globalRight } = useAuth();
-  const { notify, reportError } = useToast();
-  const [file, F] = state<File>(),
-    [meta, H] = state<D>(),
-    [mode, M] = state("add"),
-    [preview, R] = state<D>(),
-    [applied, A] = state(false),
-    [rev, S] = state(0),
-    [busy, B] = state(false);
-  const history = useData(getBatches, rev, reportError);
-  async function upload(f: File, headers: boolean) {
-    B(true);
-    try {
-      const d = headers
-        ? await previewHeaders(f, mode)
-        : await previewImport(f, mode, meta!.mapping);
-      if (headers) {
-        H(d);
-        F(f);
-      } else {
-        R(d);
-        if (d.duplicates) await downloadReport(d.id, "duplicates");
-      }
-    } catch (e) {
-      reportError(e);
-    } finally {
-      B(false);
-    }
-  }
-  function reset() {
-    M("add");
-    R(undefined);
-    F(undefined);
-    H(undefined);
-    A(false);
-  }
-  return (
-    <>
-      <Title text="Импорт Excel">
-        <button onClick={() => go("registry")}>
-          <Table2 />
-          Реестр
-        </button>
-      </Title>
-      <article>
-        <div className="steps">
-          {["Выбор файла", "Столбцы", "Проверка", "Загрузка"].map((s, i) => (
-            <span
-              className={
-                i <= (applied ? 3 : preview ? 2 : meta ? 1 : 0) ? "current" : ""
-              }
-              key={s}
-            >
-              {i + 1} · {s}
-            </span>
-          ))}
-        </div>
-        {!meta ? (
-          <label
-            className="drop"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (e.dataTransfer.files[0])
-                upload(e.dataTransfer.files[0], true);
-            }}
-          >
-            <CloudUpload />
-            <strong>
-              {busy ? "Чтение файла…" : "Перетащите Excel или выберите файл"}
-            </strong>
-            <small>Первый лист XLSX · до 16 МБ · до 20 000 строк</small>
-            <input
-              type="file"
-              id="file"
-              hidden
-              disabled={busy}
-              accept=".xlsx"
-              onChange={(e) => {
-                if (e.target.files?.[0]) upload(e.target.files[0], true);
-                e.target.value = "";
-              }}
-            />
-          </label>
-        ) : (
-          <>
-            <div className="line">
-              <FileSpreadsheet />
-              <strong>{file?.name}</strong> · {meta.count} строк
-              <span className="grow" />
-              <button onClick={reset}>Другой файл</button>
-            </div>
-            {!preview ? (
-              <>
-                <label>
-                  Режим
-                  <select value={mode} onChange={(e) => M(e.target.value)}>
-                    <option value="add">Только новые номера</option>
-                    <option value="update">
-                      Новые и обновление существующих по номеру
-                    </option>
-                  </select>
-                </label>
-                {mode === "update" && (
-                  <p className="warning">
-                    Пустые ячейки выбранных столбцов очистят данные. Пустой
-                    статус станет «Активна». Несопоставленные столбцы сохранят
-                    прежние значения.
-                  </p>
-                )}
-                <div className="grid">
-                  {fields.map((f, i) => (
-                    <label key={f}>
-                      {f}
-                      <select
-                        value={meta.mapping[i]}
-                        onChange={(e) =>
-                          H({
-                            ...meta,
-                            mapping: meta.mapping.map((n: number, j: number) =>
-                              i === j ? +e.target.value : n,
-                            ),
-                          })
-                        }
-                      >
-                        <option value={-1}>Не загружать</option>
-                        {meta.headers.map((v: string, k: number) => (
-                          <option value={k} key={k}>
-                            {k + 1} · {v}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
-                </div>
-                <Do primary task={() => upload(file!, false)}>
-                  <FileCheck2 />
-                  Проверить строки
-                </Do>
-              </>
-            ) : (
-              <>
-                <h2>
-                  {applied ? "Загрузка завершена" : "Результаты проверки"}
-                </h2>
-                <div className="stats">
-                  {Object.entries({
-                    Новых: "added",
-                    Изменено: "changed",
-                    "Без изменений": "same",
-                    Дубликатов: "duplicates",
-                    Ошибок: "errors",
-                    "Исправлено IP": "fixed",
-                  }).map(([k, v]) => (
-                    <div key={v}>
-                      <small>{k}</small>
-                      <b>{preview[v]}</b>
-                    </div>
-                  ))}
-                </div>
-                <div className="line">
-                  {[
-                    ["duplicates", "Дубликаты"],
-                    ["errors", "Ошибки"],
-                  ].map(
-                    ([key, title]) =>
-                      !!preview[key] && (
-                        <Do
-                          key={key}
-                          task={() => downloadReport(preview.id, key)}
-                        >
-                          <Download />
-                          {title} · XLSX
-                        </Do>
-                      ),
-                  )}
-                </div>
-                {(preview.issues || []).map((v: D) => (
-                  <p key={v.Line}>
-                    Строка {v.Line} · {v.Reason}
-                  </p>
-                ))}
-                {(preview.sample?.length || 0) > 0 && (
-                  <>
-                    <h3>Первые строки к загрузке</h3>
-                    <div className="scroll">
-                      <table>
-                        <thead>
-                          <tr>
-                            {order.map((i) => (
-                              <th key={i}>{fields[i]}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {preview.sample.map((c: Card) => (
-                            <tr key={c.V[1]}>
-                              {order.map((i) => (
-                                <td key={i}>{c.V[i] || "—"}</td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-                {!applied && (
-                  <div className="line">
-                    <button onClick={() => R(undefined)}>
-                      <ArrowLeft />К столбцам
-                    </button>
-                    <Do
-                      primary
-                      disabled={!(preview.added + preview.changed)}
-                      task={async () => {
-                        if (!confirm("Сохранить проверенные строки в базе?"))
-                          return;
-                        await applyImport(preview.id);
-                        A(true);
-                        S(rev + 1);
-                        notify("Импорт выполнен");
-                      }}
-                    >
-                      Загрузить · {preview.added + preview.changed}
-                    </Do>
-                  </div>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </article>
-      <article>
-        <h2>История загрузок</h2>
-        {!history?.length ? (
-          <Empty />
-        ) : (
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    "Файл",
-                    "Пользователь",
-                    "Новых",
-                    "Изменено",
-                    "Пропущено",
-                    "Состояние",
-                  ].map((s) => (
-                    <th key={s}>{s}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {history.map((r: D) => (
-                  <tr key={r.id}>
-                    <td>
-                      {r.filename}
-                      <small>{date(r.created)}</small>
-                    </td>
-                    <td>{r.actor}</td>
-                    <td>{r.added}</td>
-                    <td>{r.changed}</td>
-                    <td>{r.skipped}</td>
-                    <td>
-                      {r.undone ? (
-                        "Отменена"
-                      ) : globalRight("backup") &&
-                        can("icc") &&
-                        can("archive") &&
-                        can("edit") ? (
-                        <Do
-                          task={async () => {
-                            if (
-                              confirm(
-                                "Отменить загрузку? Новые строки будут исключены, изменённые вернутся к прежним значениям.",
-                              )
-                            ) {
-                              await undoImport(r.id);
-                              S(rev + 1);
-                              reset();
-                              notify("Загрузка отменена");
-                            }
-                          }}
-                        >
-                          <Undo2 />
-                          Откатить
-                        </Do>
-                      ) : (
-                        "Завершена"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </article>
     </>
   );
 }
