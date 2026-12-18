@@ -23,41 +23,49 @@ type apiRoute struct {
 	auth    bool
 }
 
-// apiRoutes возвращает полную таблицу маршрутов /api/ с реализацией auth-сервиса
-// по умолчанию (auth.Service).
+// apiRoutes возвращает полную таблицу маршрутов /api/ с реализациями сервисов
+// по умолчанию (auth.Service и cards.Service).
 func apiRoutes() []apiRoute {
-	return apiRoutesWithAuth(nil)
+	return apiRoutesWithServices(nil, nil)
 }
 
 // apiRoutesWithAuth возвращает полную таблицу маршрутов /api/ с сервисом svc для
-// обработчиков auth (при nil используется auth.Service{}). Маршруты auth
-// регистрируют новые обработчики напрямую, остальные домены пока используют
-// временный legacy-адаптер. Только POST /api/login не требует сеанса.
+// обработчиков auth (при nil используется auth.Service{}) и сервисом cards по умолчанию.
 func apiRoutesWithAuth(svc AuthService) []apiRoute {
-	authHandlers := NewAuthHandlers(svc)
+	return apiRoutesWithServices(svc, nil)
+}
+
+// apiRoutesWithServices возвращает полную таблицу маршрутов /api/ с сервисами
+// authSvc и cardsSvc для соответствующих обработчиков (при nil используются
+// auth.Service{} и cards.Service{}). Маршруты auth и операции чтения cards
+// регистрируют новые обработчики напрямую, остальные домены и мутации cards
+// пока используют временный legacy-адаптер. Только POST /api/login не требует сеанса.
+func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService) []apiRoute {
+	authHandlers := NewAuthHandlers(authSvc)
+	cardsHandlers := NewCardsHandlers(cardsSvc)
 	return []apiRoute{
 		{method: http.MethodPost, path: "/api/login", handler: authHandlers.Login, auth: false},
 		{method: http.MethodGet, path: "/api/me", handler: authHandlers.Me, auth: true},
 		{method: http.MethodPost, path: "/api/logout", handler: authHandlers.Logout, auth: true},
 		{method: http.MethodPost, path: "/api/password", handler: authHandlers.ChangePassword, auth: true},
 		{method: http.MethodPost, path: "/api/otp", handler: authHandlers.UpdateOTP, auth: true},
-		{method: http.MethodGet, path: "/api/values", legacy: cards.Values, auth: true},
-		{method: http.MethodGet, path: "/api/summary", legacy: cards.Summary, auth: true},
-		{method: http.MethodPost, path: "/api/query", legacy: func(q *core.Req) { cards.List(q, false) }, auth: true},
-		{method: http.MethodPost, path: "/api/export", legacy: func(q *core.Req) { cards.List(q, true) }, auth: true},
+		{method: http.MethodGet, path: "/api/values", handler: cardsHandlers.Values, auth: true},
+		{method: http.MethodGet, path: "/api/summary", handler: cardsHandlers.Summary, auth: true},
+		{method: http.MethodPost, path: "/api/query", handler: cardsHandlers.Query, auth: true},
+		{method: http.MethodPost, path: "/api/export", handler: cardsHandlers.Export, auth: true},
 		{method: http.MethodPost, path: "/api/cards", legacy: cards.Save, auth: true},
 		{method: http.MethodPut, path: "/api/cards", legacy: cards.Save, auth: true},
 		{method: http.MethodPost, path: "/api/bulk", legacy: cards.Bulk, auth: true},
-		{method: http.MethodGet, path: "/api/history", legacy: cards.History, auth: true},
-		{method: http.MethodGet, path: "/api/catalog", legacy: cards.Catalog, auth: true},
-		{method: http.MethodPost, path: "/api/catalog", legacy: cards.Catalog, auth: true},
-		{method: http.MethodDelete, path: "/api/catalog", legacy: cards.Catalog, auth: true},
+		{method: http.MethodGet, path: "/api/history", handler: cardsHandlers.History, auth: true},
+		{method: http.MethodGet, path: "/api/catalog", handler: cardsHandlers.Catalog, auth: true},
+		{method: http.MethodPost, path: "/api/catalog", legacy: cards.CatalogMutate, auth: true},
+		{method: http.MethodDelete, path: "/api/catalog", legacy: cards.CatalogMutate, auth: true},
 		{method: http.MethodPost, path: "/api/preview", legacy: imports.Preview, auth: true},
 		{method: http.MethodPost, path: "/api/apply", legacy: imports.Apply, auth: true},
 		{method: http.MethodGet, path: "/api/report", legacy: imports.Report, auth: true},
 		{method: http.MethodPost, path: "/api/undo", legacy: imports.Undo, auth: true},
 		{method: http.MethodGet, path: "/api/batches", legacy: imports.Batches, auth: true},
-		{method: http.MethodGet, path: "/api/audit", legacy: cards.AuditList, auth: true},
+		{method: http.MethodGet, path: "/api/audit", handler: cardsHandlers.Audit, auth: true},
 		{method: http.MethodGet, path: "/api/admin", handler: authHandlers.Admin, auth: true},
 		{method: http.MethodPut, path: "/api/users", handler: authHandlers.SaveUser, auth: true},
 		{method: http.MethodPut, path: "/api/roles", handler: authHandlers.SaveRole, auth: true},

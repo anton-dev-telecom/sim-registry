@@ -245,13 +245,14 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 
 // TestAPIRouteTable проверяет полноту и согласованность таблицы маршрутов /api/:
 // все 28 сочетаний метод+путь уникальны, обработчики заданы, публичен только /api/login,
-// все 9 auth-маршрутов используют новые обработчики, а остальные — legacy-адаптер.
+// все 16 переведённых маршрутов (9 auth и 7 read cards) используют новые обработчики,
+// а остальные — legacy-адаптер.
 func TestAPIRouteTable(t *testing.T) {
 	routes := apiRoutes()
 	if len(routes) != 28 {
 		t.Fatalf("len(apiRoutes()) = %d, want 28", len(routes))
 	}
-	authRoutes := map[string]bool{
+	migratedRoutes := map[string]bool{
 		"POST /api/login":      true,
 		"GET /api/me":          true,
 		"POST /api/logout":     true,
@@ -261,6 +262,13 @@ func TestAPIRouteTable(t *testing.T) {
 		"PUT /api/users":       true,
 		"PUT /api/roles":       true,
 		"DELETE /api/sessions": true,
+		"GET /api/values":      true,
+		"GET /api/summary":     true,
+		"POST /api/query":      true,
+		"POST /api/export":     true,
+		"GET /api/history":     true,
+		"GET /api/audit":       true,
+		"GET /api/catalog":     true,
 	}
 	seen := make(map[string]bool, len(routes))
 	publicCount := 0
@@ -272,9 +280,9 @@ func TestAPIRouteTable(t *testing.T) {
 		if !strings.HasPrefix(route.path, "/api/") {
 			t.Errorf("%s: path must start with /api/", key)
 		}
-		if authRoutes[key] {
+		if migratedRoutes[key] {
 			if route.handler == nil || route.legacy != nil {
-				t.Errorf("%s: auth route must use new handler without legacy adapter", key)
+				t.Errorf("%s: migrated route must use new handler without legacy adapter", key)
 			}
 		} else if route.legacy == nil || route.handler != nil {
 			t.Errorf("%s: unmigrated route must use only legacy adapter", key)

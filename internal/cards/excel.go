@@ -2,6 +2,7 @@ package cards
 
 import (
 	"fmt"
+	"io"
 	"strconv"
 
 	"github.com/xuri/excelize/v2"
@@ -9,43 +10,69 @@ import (
 	"registry3/internal/core"
 )
 
+// ExcelContentType — MIME-тип книги XLSX для HTTP-ответов экспорта и отчётов.
+const ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+// Issue описывает проблемную строку импорта для отчётов о дублях и ошибках.
 type Issue struct {
 	Line   int
 	Reason string
 	V      Row
 }
 
-// Excel streams an XLSX workbook ("SIM" sheet) to q.W as an attachment named
-// <name>.xlsx. When issues is non-nil, two extra columns ("Строка Excel",
-// "Причина") are appended for import error or duplicate reports. Panics via
-// core.Check on workbook or write errors.
-func Excel(q *core.Req, name string, list []Card, issues []Issue) {
+// WriteExcel формирует книгу XLSX (лист "SIM") и записывает её в w, не завися
+// от HTTP. Заголовки столбцов соответствуют Fields; когда issues != nil,
+// добавляются столбцы "Строка Excel" и "Причина". Строки list и issues
+// записываются начиная со второй строки, ширина столбцов 1..15 равна 24.
+// Возвращает ошибку excelize или записи в w.
+func WriteExcel(w io.Writer, list []Card, issues []Issue) error {
 	f := excelize.NewFile()
 	defer f.Close()
-	core.Check(f.SetSheetName("Sheet1", "SIM"))
-	sw, e := f.NewStreamWriter("SIM")
-	core.Check(e)
-	core.Check(sw.SetColWidth(1, 15, 24))
-	put := func(i int, a []string) {
+	if err := f.SetSheetName("Sheet1", "SIM"); err != nil {
+		return err
+	}
+	sw, err := f.NewStreamWriter("SIM")
+	if err != nil {
+		return err
+	}
+	if err := sw.SetColWidth(1, 15, 24); err != nil {
+		return err
+	}
+	put := func(i int, a []string) error {
 		row := make([]any, len(a))
 		for j, s := range a {
 			row[j] = s
 		}
-		core.Check(sw.SetRow(fmt.Sprintf("A%d", i), row))
+		return sw.SetRow(fmt.Sprintf("A%d", i), row)
 	}
 	head := append([]string{}, Fields...)
 	if issues != nil {
 		head = append(head, "Строка Excel", "Причина")
 	}
-	put(1, head)
+	if err := put(1, head); err != nil {
+		return err
+	}
 	for i, c := range list {
-		put(i+2, c.V[:])
+		if err := put(i+2, c.V[:]); err != nil {
+			return err
+		}
 	}
 	for i, v := range issues {
-		put(i+2, append(v.V[:], strconv.Itoa(v.Line), v.Reason))
+		if err := put(i+2, append(v.V[:], strconv.Itoa(v.Line), v.Reason)); err != nil {
+			return err
+		}
 	}
-	core.Check(sw.Flush())
-	q.W.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	if err := sw.Flush(); err != nil {
+		return err
+	}
+	return f.Write(w)
+}
+
+// Excel записывает книгу XLSX в HTTP-ответ q.W как вложение <name>.xlsx.
+// Временная legacy-обёртка над WriteExcel для imports.Report (до шага 8);
+// паникует через core.Check при ошибке формирования или записи книги.
+func Excel(q *core.Req, name string, list []Card, issues []Issue) {
+	q.W.Header().Set("Content-Type", ExcelContentType)
 	q.W.Header().Set("Content-Disposition", "attachment; filename="+name+".xlsx")
-	core.Check(f.Write(q.W))
+	core.Check(WriteExcel(q.W, list, issues))
 }
