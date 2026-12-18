@@ -12,7 +12,6 @@ import {
   Table2,
   FileSpreadsheet,
   Library,
-  UserRoundCog,
   History,
   Server,
   LogOut,
@@ -25,7 +24,6 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
@@ -39,13 +37,11 @@ import {
   Undo2,
   Upload,
   Menu,
-  LockKeyhole,
   Signal,
   PauseCircle,
   Archive,
   Boxes,
   Users,
-  Activity,
   KeyRound,
   CloudUpload,
   FileCheck2,
@@ -53,8 +49,10 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/inter/index.css";
 import "./app.css";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type D = Record<string, any>;
 type Card = { ID: number; Version: number; V: string[] };
+type Go = (page: number, filter?: D | null) => void;
 const fields = [
   "Назначение",
   "№ телефона",
@@ -117,8 +115,8 @@ function can(k: string) {
 function globalRight(k: string) {
   return !me.Dept && can(k);
 }
-async function api(url: string, body?: any, method?: string) {
-  let r = await fetch("/api/" + url, {
+async function api(url: string, body?: unknown, method?: string) {
+  const r = await fetch("/api/" + url, {
     method: method || (body ? "POST" : "GET"),
     headers:
       body && !(body instanceof FormData)
@@ -140,15 +138,16 @@ async function api(url: string, body?: any, method?: string) {
   }
   return r.json();
 }
-function error(e: any) {
+function error(e: unknown) {
+  const message = e instanceof Error ? e.message : "";
   if (document.querySelector("dialog[open]")) {
-    alert(e.message);
+    alert(message);
     return;
   }
-  notify(e.message || "Нет подключения к серверу", true);
+  notify(message || "Нет подключения к серверу", true);
 }
-function useData(path: string, revision: any = 0) {
-  const [data, set] = state<any>(null);
+function useData(path: string, revision: number = 0) {
+  const [data, set] = state<D | null>(null);
   effect(() => {
     let alive = true;
     api(path)
@@ -190,7 +189,7 @@ function Do({
   primary = false,
   disabled = false,
 }: {
-  task: () => any;
+  task: () => unknown;
   children: ReactNode;
   primary?: boolean;
   disabled?: boolean;
@@ -233,7 +232,7 @@ function Login({ reload }: { reload: () => void }) {
     e.preventDefault();
     wait(true);
     try {
-      let d = await api(
+      const d = await api(
         "login",
         Object.fromEntries(new FormData(e.currentTarget)),
       );
@@ -366,25 +365,27 @@ function Password({ close }: { close: () => void }) {
 function App() {
   const [user, U] = state<D | null>(null),
     [page, P] = state(0),
-    [filter, F] = state<any>(null),
+    [filter, F] = state<D | null>(null),
     [night, N] = state(localStorage.theme === "dark"),
     [mobile, B] = state(false),
     [pass, W] = state(false),
     [otp, O] = state(false),
-    [msg, T] = state<any>(null),
+    [msg, T] = state<{ t: string; err: boolean } | null>(null),
     timer = ref<number>(0);
-  notify = (t, err = false) => {
-    clearTimeout(timer.current);
-    T({ t, err });
-    timer.current = window.setTimeout(() => T(null), err ? 7000 : 3300);
-  };
-  expire = () => {
-    U({});
-    P(0);
-    O(false);
-    W(false);
-    F(null);
-  };
+  effect(() => {
+    notify = (t, err = false) => {
+      clearTimeout(timer.current);
+      T({ t, err });
+      timer.current = window.setTimeout(() => T(null), err ? 7000 : 3300);
+    };
+    expire = () => {
+      U({});
+      P(0);
+      O(false);
+      W(false);
+      F(null);
+    };
+  }, []);
   function reload() {
     api("me")
       .then((d) => {
@@ -401,8 +402,8 @@ function App() {
     document.documentElement.dataset.theme = night ? "dark" : "light";
     localStorage.theme = night ? "dark" : "light";
   }, [night]);
-  function go(i: number, f?: any) {
-    F(f);
+  function go(i: number, f?: D | null) {
+    F(f ?? null);
     P(i);
     B(false);
   }
@@ -548,7 +549,7 @@ const colors = [
   "#96af62",
   "#6b7b90",
 ];
-function Home({ go }: { go: Function }) {
+function Home({ go }: { go: Go }) {
   const [rev, R] = state(0),
     d = useData("summary", rev);
   if (!d) return <Empty t="Загрузка обзора…" />;
@@ -775,7 +776,15 @@ function Audit() {
     </>
   );
 }
-function Pager({ p, set, last }: { p: number; set: Function; last: boolean }) {
+function Pager({
+  p,
+  set,
+  last,
+}: {
+  p: number;
+  set: (page: number) => void;
+  last: boolean;
+}) {
   return (
     <div className="line pager">
       <button disabled={p === 0} onClick={() => set(p - 1)}>
@@ -797,9 +806,9 @@ function Combo({
 }: {
   j: number;
   value: string;
-  set: Function;
+  set: (value: string) => void;
   disabled?: boolean;
-  cat?: D;
+  cat?: D | null;
 }) {
   if (j === 10 || j === 11)
     return (
@@ -850,7 +859,7 @@ function Edit({
   card: Card;
   close: () => void;
   done: () => void;
-  cat: D;
+  cat: D | null;
 }) {
   const [v, V] = state([...card.V]),
     [hist, H] = state<D>(),
@@ -943,7 +952,7 @@ function Choice({
 }: {
   j: number;
   old?: D;
-  apply: Function;
+  apply: (filter: D | null) => void;
   close: () => void;
 }) {
   const [op, S] = state(old?.op || "contains"),
@@ -952,7 +961,7 @@ function Choice({
     [opts, O] = state<D[]>([]);
   effect(() => {
     let active = true;
-    let t = setTimeout(() => {
+    const t = setTimeout(() => {
       if (op === "list")
         api("values?col=" + j + "&q=" + encodeURIComponent(v))
           .then((d) => {
@@ -1036,7 +1045,7 @@ function Choice({
     </Dialog>
   );
 }
-function Registry({ initial, go }: { initial: any; go: Function }) {
+function Registry({ initial, go }: { initial: D | null; go: Go }) {
   const key = "tbl3." + me.Login;
   const [conf, C] = state<D>(
       () =>
@@ -1067,9 +1076,11 @@ function Registry({ initial, go }: { initial: any; go: Function }) {
   const body = { text: search, sort, filters, page };
   effect(() => {
     let on = true;
+    // Show the loading state and clear selection for each new query.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     B(true);
     L([]);
-    let timer = setTimeout(
+    const timer = setTimeout(
       () =>
         api("query", body)
           .then((a) => {
@@ -1099,14 +1110,14 @@ function Registry({ initial, go }: { initial: any; go: Function }) {
     notify("Изменения сохранены");
   }
   function sortBy(col: number, multi: boolean) {
-    let old = sort.find((t) => t.col === col),
+    const old = sort.find((t) => t.col === col),
       next = multi ? sort.filter((t) => t !== old) : [];
     if (!old?.desc) next.push({ col, desc: !!old });
     S(next);
     P(0);
   }
   function toggle(k: string, i: number) {
-    let list = conf[k];
+    const list = conf[k];
     C({
       ...conf,
       [k]: list.includes(i)
@@ -1136,7 +1147,7 @@ function Registry({ initial, go }: { initial: any; go: Function }) {
   }
   function resize(e: React.PointerEvent, i: number) {
     e.preventDefault();
-    let x = e.clientX,
+    const x = e.clientX,
       w = width(i);
     const move = (ev: PointerEvent) =>
       C({
@@ -1178,7 +1189,7 @@ function Registry({ initial, go }: { initial: any; go: Function }) {
           <button
             className="primary"
             onClick={() => {
-              let v = Array(13).fill("");
+              const v = Array(13).fill("");
               v[10] = states[0];
               v[11] = me.Dept;
               A({ ID: 0, Version: 0, V: v });
@@ -1271,7 +1282,7 @@ function Registry({ initial, go }: { initial: any; go: Function }) {
                   </th>
                 )}
                 {visible.map((i) => {
-                  let n = sort.findIndex((t) => t.col === i),
+                  const n = sort.findIndex((t) => t.col === i),
                     Icon =
                       n < 0 ? ArrowUpDown : sort[n].desc ? ArrowDown : ArrowUp;
                   return (
@@ -1430,7 +1441,7 @@ function Registry({ initial, go }: { initial: any; go: Function }) {
         <Choice
           j={j}
           old={filters.find((f) => f.col === j)}
-          apply={(f: D) => {
+          apply={(f: D | null) => {
             F([...filters.filter((f) => f.col !== j), ...(f ? [f] : [])]);
             P(0);
             close();
@@ -1482,7 +1493,7 @@ function Registry({ initial, go }: { initial: any; go: Function }) {
     </>
   );
 }
-function Import({ go }: { go: Function }) {
+function Import({ go }: { go: Go }) {
   const [file, F] = state<File>(),
     [meta, H] = state<D>(),
     [mode, M] = state("add"),
@@ -1492,7 +1503,7 @@ function Import({ go }: { go: Function }) {
     [busy, B] = state(false);
   const history = useData("batches", rev);
   async function upload(f: File, headers: boolean) {
-    let form = new FormData();
+    const form = new FormData();
     form.append("file", f);
     form.append("mode", mode);
     if (headers) form.append("stage", "headers");

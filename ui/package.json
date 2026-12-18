@@ -2,6 +2,7 @@
   "name": "sim-register-ui",
   "version": "3.0.0",
   "scripts": {
+    "lint": "eslint . --max-warnings=0",
     "test": "tsc",
     "build": "tsc && esbuild app.tsx --bundle --minify --outfile=../web/app.js --loader:.woff2=file"
   },
@@ -16,5 +17,11 @@
     "react-dom": "^19.2.4",
     "typescript": "^5.9.3"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript-eslint": "^8.76.0"
+  }
 }

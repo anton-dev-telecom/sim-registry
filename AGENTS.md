@@ -7,7 +7,7 @@
 - Runtime needs PostgreSQL 14+ with `pg_trgm`, and `pg_dump` matching the server major version.
 
 ## Commands
-- UI typecheck + bundle: `(cd ui && npm ci && npm run build)`. `npm test` alone is only `tsc` (does not update `web/`).
+- UI lint + typecheck + bundle: `(cd ui && npm ci && npm run lint && npm run build)`. `npm run lint` uses ESLint flat config (`ui/eslint.config.mjs`) with warnings treated as errors; `npm test` alone is only `tsc` (does not update `web/`).
 - Go unit tests (no DB needed): `go test ./...`; single: `go test ./... -run TestValidation`. Also `go vet ./...`.
 - Format and lint (golangci-lint v2 config in `.golangci.yml`): `golangci-lint fmt` (gofmt + goimports), `golangci-lint run ./...`.
 - Binaries: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o sim-register .`; Windows: same with `GOOS=windows` and output `SimRegister.exe`.
