@@ -2,10 +2,8 @@ import React, {
   useState as state,
   useEffect as effect,
   useRef as ref,
-  FormEvent,
 } from "react";
 import {
-  History,
   LogOut,
   Sun,
   Moon,
@@ -28,12 +26,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { useData } from "./hooks/useData";
-import type {
-  CardHistory,
-  D,
-  Go,
-  ValueOption,
-} from "./domain/types";
+import type { D, Go, ValueOption } from "./domain/types";
 import {
   fields,
   modes,
@@ -47,10 +40,8 @@ import { ToastProvider, useToast } from "./state/ToastContext";
 import {
   bulkEdit,
   exportCards,
-  getHistory,
   getValues,
   queryCards,
-  saveCard,
 } from "./api/cards";
 import { getCatalog } from "./api/catalog";
 import {
@@ -64,8 +55,9 @@ import { Do } from "./components/Do";
 import { Empty } from "./components/Empty";
 import { Title } from "./components/Title";
 import { Pager } from "./components/Pager";
-import { EventsTable } from "./components/EventsTable";
-import { date, fmt } from "./utils/format";
+import { CardCombo } from "./components/CardCombo";
+import { CardEditDialog } from "./components/CardEditDialog";
+import { fmt } from "./utils/format";
 import { LoginPage } from "./auth/LoginPage";
 import { PasswordDialog } from "./auth/PasswordDialog";
 import { OtpDialog } from "./auth/OtpDialog";
@@ -219,145 +211,6 @@ function AppContent() {
         </div>
       )}
     </>
-  );
-}
-function Combo({
-  j,
-  value,
-  set,
-  disabled = false,
-  cat,
-}: {
-  j: number;
-  value: string;
-  set: (value: string) => void;
-  disabled?: boolean;
-  cat?: D | null;
-}) {
-  const { user } = useAuth();
-  if (j === 10 || j === 11)
-    return (
-      <select
-        disabled={disabled || (j === 11 && !!user.Dept)}
-        value={value}
-        onChange={(e) => set(e.target.value)}
-      >
-        {(j === 10
-          ? states
-          : user.Dept
-            ? [user.Dept]
-            : ["", ...(cat?.[11] || []).map((a: D) => a.name)]
-        ).map((v) => (
-          <option key={v} value={v}>
-            {v || "Без подразделения"}
-          </option>
-        ))}
-      </select>
-    );
-  return (
-    <>
-      <input
-        list={"v" + j}
-        disabled={disabled}
-        value={value}
-        onChange={(e) => set(e.target.value)}
-        required={j === 1}
-        pattern={j === 1 ? "[0-9]{10}" : undefined}
-        placeholder={j === 1 ? "10 цифр" : j === 3 ? "10.0.0.1" : ""}
-      />
-      {cat?.[j] && (
-        <datalist id={"v" + j}>
-          {cat[j].map((a: D) => (
-            <option key={a.name}>{a.name}</option>
-          ))}
-        </datalist>
-      )}
-    </>
-  );
-}
-function Edit({
-  card,
-  close,
-  done,
-  cat,
-}: {
-  card: Card;
-  close: () => void;
-  done: () => void;
-  cat: D | null;
-}) {
-  const { can } = useAuth();
-  const { reportError } = useToast();
-  const [v, V] = state([...card.V]),
-    [hist, H] = state<CardHistory>(),
-    [busy, B] = state(false),
-    write = card.ID ? can("edit") : can("create");
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!write) return;
-    B(true);
-    try {
-      await saveCard({ ...card, V: v });
-      done();
-    } catch (e) {
-      reportError(e);
-    } finally {
-      B(false);
-    }
-  }
-  return (
-    <Dialog
-      title={card.ID ? "SIM · " + card.V[1] : "Новая SIM-карта"}
-      close={close}
-    >
-      <form onSubmit={submit}>
-        <div className="grid">
-          {order.map((j) => (
-            <label key={j} className={j === 8 ? "wide" : ""}>
-              {fields[j]}
-              {j === 1 && " *"}
-              <Combo
-                j={j}
-                cat={cat}
-                value={v[j]}
-                set={(s: string) => V(v.map((x, i) => (i === j ? s : x)))}
-                disabled={!write || (j === 2 && !!card.ID && !can("icc"))}
-              />
-            </label>
-          ))}
-        </div>
-        <div className="line">
-          {!!card.ID && (
-            <Do
-              task={async () =>
-                H(hist ? undefined : await getHistory(card.ID))
-              }
-            >
-              <History />
-              История
-            </Do>
-          )}
-          <span className="grow" />
-          {write && (
-            <button className="primary" disabled={busy}>
-              Сохранить
-            </button>
-          )}
-        </div>
-      </form>
-      {hist && (
-        <>
-          <h3>Привязки SIM</h3>
-          {hist.assignments.map((r: D, i: number) => (
-            <p key={i}>
-              {r.icc} · {r.phone} · {date(r.assigned)} —{" "}
-              {r.released ? date(r.released) : "сейчас"} · {r.actor}
-            </p>
-          ))}
-          {hist.events && <EventsTable rows={hist.events} />}
-        </>
-      )}
-    </Dialog>
   );
 }
 function Choice({
@@ -823,7 +676,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
           <Pager p={page} set={P} last={data.total <= (page + 1) * 50} />
         </div>
       </article>
-      {cur && <Edit card={cur} close={close} done={done} cat={cat} />}
+      {cur && <CardEditDialog card={cur} close={close} done={done} cat={cat} />}
       {modal === "columns" && (
         <Dialog title="Столбцы" close={close} small>
           <p>
@@ -894,7 +747,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
           </label>
           <label>
             Единое значение
-            <Combo j={j} value={val} set={V} cat={cat} />
+            <CardCombo j={j} value={val} set={V} cat={cat} />
           </label>
           <Do
             primary
