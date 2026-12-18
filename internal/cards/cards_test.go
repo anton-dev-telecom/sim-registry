@@ -1,4 +1,4 @@
-package main
+package cards
 
 import "testing"
 
@@ -25,7 +25,7 @@ func TestImportIPv4(t *testing.T) {
 		"010.000.008.009": "10.0.8.9", "0000.000.000.000": "0.0.0.0", "001.1.0.255": "1.1.0.255",
 		"255.255.255.255": "255.255.255.255", "01...256": "01...256", "01.0.0.0256": "01.0.0.0256", "": "", "00.1.2.3/32": "00.1.2.3/32",
 	} {
-		if got := importIPv4(in); got != want {
+		if got := ImportIPv4(in); got != want {
 			t.Errorf("%q => %q, want %q", in, got, want)
 		}
 	}

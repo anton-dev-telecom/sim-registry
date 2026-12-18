@@ -4,7 +4,7 @@ sim.conf
 *.log
 
 # Runtime data and backups
-backups/
+/backups/
 
 # Build artifacts
 sim-register

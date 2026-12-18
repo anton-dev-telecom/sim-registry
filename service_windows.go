@@ -6,6 +6,9 @@ import (
 	"os"
 
 	"golang.org/x/sys/windows/svc"
+
+	"registry3/internal/core"
+	"registry3/internal/server"
 )
 
 type runner struct{}
@@ -15,7 +18,7 @@ func (runner) Execute(_ []string, in <-chan svc.ChangeRequest, out chan<- svc.St
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx) }()
+	go func() { done <- server.Serve(ctx, assets) }()
 	out <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for {
 		select {
@@ -38,13 +41,13 @@ func (runner) Execute(_ []string, in <-chan svc.ChangeRequest, out chan<- svc.St
 }
 func service() bool {
 	b, e := svc.IsWindowsService()
-	check(e)
+	core.Check(e)
 	if b {
 		f, e := os.OpenFile("service.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if e == nil {
 			log.SetOutput(f)
 		}
-		check(svc.Run("SimRegister", runner{}))
+		core.Check(svc.Run("SimRegister", runner{}))
 	}
 	return b
 }
