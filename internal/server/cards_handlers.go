@@ -153,3 +153,61 @@ func (h *CardsHandlers) Catalog(w http.ResponseWriter, r *http.Request) error {
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, newCatalogResponse(cat))
 }
+
+// Save обрабатывает POST /api/cards (создание, ID == 0) и PUT /api/cards
+// (изменение с оптимистичной проверкой версии): разбирает JSON карточки,
+// вызывает сервис с признаком изменения по методу запроса и возвращает {}.
+func (h *CardsHandlers) Save(w http.ResponseWriter, r *http.Request) error {
+	actor, err := requestActor(r)
+	if err != nil {
+		return err
+	}
+	var req cardRequest
+	if err := httpapi.DecodeJSON(w, r, &req, 0); err != nil {
+		return err
+	}
+	update := r.Method == http.MethodPut
+	if err := h.service.Save(r.Context(), actor, req.toDomain(), update); err != nil {
+		return err
+	}
+	return httpapi.WriteJSON(w, http.StatusOK, struct{}{})
+}
+
+// Bulk обрабатывает POST /api/bulk: разбирает JSON массовой правки, вызывает
+// сервис (право "edit" и ограничения поля/количества проверяет сервис) и
+// возвращает {} при успехе.
+func (h *CardsHandlers) Bulk(w http.ResponseWriter, r *http.Request) error {
+	actor, err := requestActor(r)
+	if err != nil {
+		return err
+	}
+	var req bulkRequest
+	if err := httpapi.DecodeJSON(w, r, &req, 0); err != nil {
+		return err
+	}
+	if err := h.service.Bulk(r.Context(), actor, req.toDomain()); err != nil {
+		return err
+	}
+	return httpapi.WriteJSON(w, http.StatusOK, struct{}{})
+}
+
+// CatalogMutate обрабатывает POST /api/catalog и DELETE /api/catalog: до
+// разбора тела проверяет глобальное право "catalog", затем передаёт метод
+// запроса и DTO справочника в сервис и возвращает {} при успехе.
+func (h *CardsHandlers) CatalogMutate(w http.ResponseWriter, r *http.Request) error {
+	actor, err := requestActor(r)
+	if err != nil {
+		return err
+	}
+	if err := cards.RequireGlobal(actor, "catalog"); err != nil {
+		return err
+	}
+	var req catalogRequest
+	if err := httpapi.DecodeJSON(w, r, &req, 0); err != nil {
+		return err
+	}
+	if err := h.service.CatalogMutate(r.Context(), actor, r.Method, req.toDomain()); err != nil {
+		return err
+	}
+	return httpapi.WriteJSON(w, http.StatusOK, struct{}{})
+}

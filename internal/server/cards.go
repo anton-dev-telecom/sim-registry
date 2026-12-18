@@ -9,8 +9,8 @@ import (
 	"registry3/internal/core"
 )
 
-// CardsService — интерфейс доменных операций чтения карточек, сводки,
-// справочников и журнала аудита, используемый HTTP-обработчиками.
+// CardsService — интерфейс доменных операций чтения и изменения карточек,
+// справочников, сводки и журнала аудита, используемый HTTP-обработчиками.
 // Реализацией по умолчанию является cards.Service; в юнит-тестах подменяется
 // заглушкой без обращения к БД.
 type CardsService interface {
@@ -22,12 +22,18 @@ type CardsService interface {
 	Query(ctx context.Context, actor core.Actor, s cards.Search) (cards.CardPage, error)
 	// Export возвращает до 100 000 карточек по условиям s для выгрузки в Excel (требует право "export").
 	Export(ctx context.Context, actor core.Actor, s cards.Search) ([]cards.Card, error)
+	// Save создаёт (update == false, ID == 0) или изменяет (update == true) карточку с проверкой Clean, Allowed и версии.
+	Save(ctx context.Context, actor core.Actor, c cards.Card, update bool) error
+	// Bulk изменяет одно поле у 1..500 карточек (требует право "edit").
+	Bulk(ctx context.Context, actor core.Actor, in cards.BulkInput) error
 	// History возвращает историю привязок SIM и события аудита карточки id (события — при праве "audit").
 	History(ctx context.Context, actor core.Actor, id int64) (cards.History, error)
 	// Audit возвращает до 51 записи журнала аудита на странице page по подстроке query (требует право "audit").
 	Audit(ctx context.Context, actor core.Actor, page int, query string) ([]cards.AuditEntry, error)
 	// Catalog возвращает списки значений справочников, видимых актору.
 	Catalog(ctx context.Context, actor core.Actor) (cards.Catalog, error)
+	// CatalogMutate добавляет (method == "POST") или удаляет (method == "DELETE") значение справочника (требует глобальное право "catalog").
+	CatalogMutate(ctx context.Context, actor core.Actor, method string, in cards.CatalogInput) error
 }
 
 // filterRequest — DTO условия фильтрации в теле POST /api/query и POST /api/export.
@@ -58,6 +64,45 @@ type cardDTO struct {
 	ID      int64      `json:"ID"`
 	Version int64      `json:"Version"`
 	V       [13]string `json:"V"`
+}
+
+// cardRequest — DTO тела запросов POST /api/cards и PUT /api/cards.
+type cardRequest struct {
+	ID      int64      `json:"ID"`
+	Version int64      `json:"Version"`
+	V       [13]string `json:"V"`
+}
+
+// toDomain преобразует DTO карточки в доменную структуру cards.Card.
+func (r cardRequest) toDomain() cards.Card {
+	return cards.Card{ID: r.ID, Version: r.Version, V: cards.Row(r.V)}
+}
+
+// bulkRequest — DTO тела запроса POST /api/bulk.
+type bulkRequest struct {
+	Cards []cardRequest `json:"cards"`
+	Field int           `json:"field"`
+	Value string        `json:"value"`
+}
+
+// toDomain преобразует DTO массовой правки в доменную структуру cards.BulkInput.
+func (r bulkRequest) toDomain() cards.BulkInput {
+	list := make([]cards.Card, len(r.Cards))
+	for i, c := range r.Cards {
+		list[i] = c.toDomain()
+	}
+	return cards.BulkInput{Cards: list, Field: r.Field, Value: r.Value}
+}
+
+// catalogRequest — DTO тела запросов POST /api/catalog и DELETE /api/catalog.
+type catalogRequest struct {
+	Col  int    `json:"col"`
+	Name string `json:"name"`
+}
+
+// toDomain преобразует DTO изменения справочника в cards.CatalogInput.
+func (r catalogRequest) toDomain() cards.CatalogInput {
+	return cards.CatalogInput{Col: r.Col, Name: r.Name}
 }
 
 // cardsPageResponse — DTO ответа POST /api/query.

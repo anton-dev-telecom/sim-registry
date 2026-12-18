@@ -503,6 +503,16 @@ func (t *stubTx) Commit() error { t.conn.commits++; return nil }
 // Rollback откатывает тестовую транзакцию.
 func (t *stubTx) Rollback() error { t.conn.rollbacks++; return nil }
 
+// TestNewTxSession проверяет создание TxSession поверх уже начатой транзакции.
+func TestNewTxSession(t *testing.T) {
+	tx := &fakeTx{}
+	actor := testActor()
+	session := NewTxSession(tx, actor)
+	if session.Raw() != tx || !reflect.DeepEqual(session.Actor(), actor) {
+		t.Fatalf("NewTxSession = raw %v actor %#v, want %v %#v", session.Raw(), session.Actor(), tx, actor)
+	}
+}
+
 // TestInTxWithDatabaseSQL проверяет работу InTx с реальным *sql.DB и *sql.Tx
 // поверх встроенного тестового драйвера (без PostgreSQL).
 func TestInTxWithDatabaseSQL(t *testing.T) {

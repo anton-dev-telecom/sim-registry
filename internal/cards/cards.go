@@ -1,6 +1,7 @@
 package cards
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -91,44 +92,73 @@ func Clean(a *Row) string {
 	return validate(*a)
 }
 
+// BulkInput — параметры массовой правки поля карточек: карточки с ожидаемыми
+// версиями, индекс изменяемого поля (0..12, кроме 1 и 2) и новое значение.
+type BulkInput struct {
+	Cards []Card
+	Field int
+	Value string
+}
+
+// CatalogInput — параметры изменения справочника: индекс поля карточки
+// (4, 5, 6, 11 или 12) и название значения справочника.
+type CatalogInput struct {
+	Col  int
+	Name string
+}
+
 // Allowed checks row-level permissions: department-scoped actors may only
 // access their own department; creating requires "create" (plus "archive" for
 // archived cards); editing requires "edit", "icc" when ICC changes, and
 // "archive" when moving to or from "Архив".
-func Allowed(q *core.Req, a Row, old *Row) bool {
-	if q.Dept != "" && a[11] != q.Dept {
+func Allowed(actor core.Actor, a Row, old *Row) bool {
+	if actor.Dept != "" && a[11] != actor.Dept {
 		return false
 	}
 	if old == nil {
-		return q.Can("create") && (a[10] != "Архив" || q.Can("archive"))
+		return Can(actor, "create") && (a[10] != "Архив" || Can(actor, "archive"))
 	}
-	return q.Can("edit") && (old[2] == a[2] || q.Can("icc")) && (old[10] == a[10] || (old[10] != "Архив" && a[10] != "Архив") || q.Can("archive"))
+	return Can(actor, "edit") && (old[2] == a[2] || Can(actor, "icc")) && (old[10] == a[10] || (old[10] != "Архив" && a[10] != "Архив") || Can(actor, "archive"))
 }
 
-// Action sets transaction-local app.action and app.batch on q.Tx so database
-// audit triggers record the operation type and import batch. Panics on error.
-func Action(q *core.Req, action, batch string) {
-	_, e := q.Tx.Exec("SELECT set_config('app.action',$1,true),set_config('app.batch',$2,true)", action, batch)
-	core.Check(e)
+// RequireGlobal returns a 403 Problem unless actor is not department-scoped
+// (Dept == "") and holds right s. It lets HTTP handlers check global rights
+// before decoding a request body.
+func RequireGlobal(actor core.Actor, s string) error {
+	if actor.Dept != "" || !Can(actor, s) {
+		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
+	}
+	return nil
+}
+
+// Action sets transaction-local app.action and app.batch on tx so database
+// audit triggers record the operation type and import batch. Returns the
+// database error unchanged.
+func Action(ctx context.Context, tx *core.TxSession, action, batch string) error {
+	return tx.SetAction(ctx, action, batch)
 }
 
 // Write applies all card inserts (ID == 0) and optimistic-concurrency updates
-// in the caller's transaction q.Tx. It records audit context via Action,
-// stages rows in a temporary table, upserts referenced catalog and physical_sims
-// values, and updates only non-removed rows matching ID, version, and
-// department scope. Panics with 409 if any row changed concurrently, or via
-// core.Check on database errors.
-func Write(q *core.Req, cards []Card, action, batch string) {
-	Action(q, action, batch)
-	_, e := q.Tx.Exec("CREATE TEMP TABLE pending ON COMMIT DROP AS SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(\"ID\" bigint,\"Version\" bigint,\"V\" text[])", core.JSONStr(cards))
-	core.Check(e)
+// in transaction tx. It records audit context via Action, stages rows in a
+// temporary table, upserts referenced catalog and physical_sims values, and
+// updates only non-removed rows matching ID, version, and the department scope
+// of tx.Actor(). Returns a 409 Problem when the total affected row count
+// differs from len(list), and returns database errors unchanged.
+func Write(ctx context.Context, tx *core.TxSession, list []Card, action, batch string) error {
+	if err := Action(ctx, tx, action, batch); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "CREATE TEMP TABLE pending ON COMMIT DROP AS SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(\"ID\" bigint,\"Version\" bigint,\"V\" text[])", core.JSONStr(list)); err != nil {
+		return err
+	}
 	for _, i := range []int{4, 5, 6, 11, 12, 2} {
 		table := directories[i]
 		if i == 2 {
 			table = "physical_sims"
 		}
-		_, e = q.Tx.Exec(fmt.Sprintf(`INSERT INTO %s SELECT DISTINCT "V"[%d] FROM pending WHERE "V"[%d]<>'' ORDER BY 1 ON CONFLICT DO NOTHING`, table, i+1, i+1))
-		core.Check(e)
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s SELECT DISTINCT "V"[%d] FROM pending WHERE "V"[%d]<>'' ORDER BY 1 ON CONFLICT DO NOTHING`, table, i+1, i+1)); err != nil {
+			return err
+		}
 	}
 	var values, sets []string
 	for j, col := range cols {
@@ -139,109 +169,124 @@ func Write(q *core.Req, cards []Card, action, batch string) {
 		values = append(values, v)
 		sets = append(sets, col+"="+v)
 	}
-	r, e := q.Tx.Exec(`UPDATE phone_numbers n SET version=n.version+1,`+strings.Join(sets, ",")+` FROM pending p WHERE n.id=p."ID" AND n.version=p."Version" AND NOT n.removed AND ($1='' OR n.dept=$1)`, q.Dept)
-	core.Check(e)
+	r, err := tx.ExecContext(ctx, `UPDATE phone_numbers n SET version=n.version+1,`+strings.Join(sets, ",")+` FROM pending p WHERE n.id=p."ID" AND n.version=p."Version" AND NOT n.removed AND ($1='' OR n.dept=$1)`, tx.Actor().Dept)
+	if err != nil {
+		return err
+	}
 	n, _ := r.RowsAffected()
-	r, e = q.Tx.Exec("INSERT INTO phone_numbers(" + strings.Join(cols, ",") + ") SELECT " + strings.Join(values, ",") + ` FROM pending p WHERE p."ID"=0`)
-	core.Check(e)
+	r, err = tx.ExecContext(ctx, "INSERT INTO phone_numbers("+strings.Join(cols, ",")+") SELECT "+strings.Join(values, ",")+` FROM pending p WHERE p."ID"=0`)
+	if err != nil {
+		return err
+	}
 	k, _ := r.RowsAffected()
-	if int(n+k) != len(cards) {
-		panic(core.Problem{Code: 409, Msg: "Карточки изменились. Обновите список, изменения не сохранены."})
+	if int(n+k) != len(list) {
+		return core.Problem{Code: 409, Msg: "Карточки изменились. Обновите список, изменения не сохранены."}
 	}
+	return nil
 }
 
-// existing loads the current values of c within q.Tx, requiring a non-removed
-// row with matching version and department scope. Panics with 409 when the
-// card is missing or was concurrently modified.
-func existing(q *core.Req, c Card) Row {
+// existing loads the current values of c within tx, requiring a non-removed
+// row with matching version and the department scope of tx.Actor(). Returns a
+// 409 Problem when the card is missing or was concurrently modified.
+func existing(ctx context.Context, tx *core.TxSession, c Card) (Row, error) {
 	var a []string
-	e := q.Tx.QueryRow("SELECT vals FROM phone_numbers WHERE id=$1 AND version=$2 AND NOT removed AND ($3='' OR dept=$3)", c.ID, c.Version, q.Dept).Scan(pq.Array(&a))
-	if e != nil {
-		panic(core.Problem{Code: 409, Msg: "Карточка изменилась или недоступна. Обновите список."})
+	err := tx.QueryRowContext(ctx, "SELECT vals FROM phone_numbers WHERE id=$1 AND version=$2 AND NOT removed AND ($3='' OR dept=$3)", c.ID, c.Version, tx.Actor().Dept).Scan(pq.Array(&a))
+	if err != nil {
+		return Row{}, core.Problem{Code: 409, Msg: "Карточка изменилась или недоступна. Обновите список."}
 	}
-	return Row(a)
+	return Row(a), nil
 }
 
-// Save handles POST /api/cards (create, ID must be 0) and PUT /api/cards
-// (optimistic update). It cleans and validates the card, checks Allowed, and
-// commits the write in a transaction before responding with {}.
-func Save(q *core.Req) {
-	var c Card
-	q.Body(&c)
-	q.Begin()
-	var old *Row
-	act := "Добавление"
-	if q.R.Method == "PUT" {
-		v := existing(q, c)
-		old = &v
-		act = "Изменение"
-	} else {
-		core.Require(c.ID == 0)
-	}
-	if msg := Clean(&c.V); msg != "" {
-		core.Fail(msg)
-	}
-	core.Require(Allowed(q, c.V, old))
-	Write(q, []Card{c}, act, "")
-	q.Commit()
-	q.Send(core.M{})
-}
-
-// Bulk handles POST /api/bulk: requires the "edit" right, updates one field
-// (other than phone or ICC) on 1..500 cards after checking each row's version
-// and permissions inside a transaction, and commits with action
-// "Массовое изменение".
-func Bulk(q *core.Req) {
-	var a struct {
-		Cards []Card
-		Field int
-		Value string
-	}
-	q.Body(&a)
-	core.Require(q.Can("edit"))
-	if a.Field < 0 || a.Field >= len(cols) || a.Field == 1 || a.Field == 2 || len(a.Cards) == 0 || len(a.Cards) > 500 {
-		core.Fail("Выберите от 1 до 500 строк и допустимое поле")
-	}
-	q.Begin()
-	for i, c := range a.Cards {
-		v := existing(q, c)
-		c.V = v
-		c.V[a.Field] = a.Value
-		if msg := Clean(&c.V); msg != "" {
-			core.Fail(msg)
+// Save создаёт (update == false, ID должен быть 0) или изменяет (update == true,
+// оптимистичная проверка версии) карточку c. Метод очищает и валидирует
+// карточку через Clean (400), проверяет права через Allowed (403) и в
+// транзакции записывает изменение с действием аудита «Добавление» или
+// «Изменение». Возвращает типизированные ошибки без записи HTTP-ответа.
+func (Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) error {
+	if !update {
+		if c.ID != 0 {
+			return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 		}
-		core.Require(Allowed(q, c.V, &v))
-		a.Cards[i] = c
+		if msg := Clean(&c.V); msg != "" {
+			return core.Problem{Code: 400, Msg: msg}
+		}
+		if !Allowed(actor, c.V, nil) {
+			return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
+		}
+		return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+			return Write(ctx, tx, []Card{c}, "Добавление", "")
+		})
 	}
-	Write(q, a.Cards, "Массовое изменение", "")
-	q.Commit()
-	q.Send(core.M{})
+	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		v, err := existing(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		if msg := Clean(&c.V); msg != "" {
+			return core.Problem{Code: 400, Msg: msg}
+		}
+		if !Allowed(actor, c.V, &v) {
+			return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
+		}
+		return Write(ctx, tx, []Card{c}, "Изменение", "")
+	})
 }
 
-// CatalogMutate обрабатывает legacy-запросы POST /api/catalog и DELETE /api/catalog
-// (чтение GET /api/catalog выполняет Service.Catalog через HTTP-обработчик).
-// Требует глобального права "catalog", добавляет или удаляет значение справочника
-// в транзакции с записью аудита «Справочник» и отвечает {}.
-func CatalogMutate(q *core.Req) {
-	q.Global("catalog")
-	var a struct {
-		Col  int
-		Name string
+// Bulk изменяет одно поле (кроме телефона и ICC) у 1..500 карточек. Сначала
+// требует право "edit" (403) и проверяет поле и количество карточек (400), затем
+// в одной транзакции для каждой карточки проверяет версию и доступность
+// (existing), очищает и валидирует строку (Clean) и проверяет права (Allowed),
+// после чего записывает все изменения с действием аудита «Массовое изменение».
+func (Service) Bulk(ctx context.Context, actor core.Actor, in BulkInput) error {
+	if !Can(actor, "edit") {
+		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
-	q.Body(&a)
-	a.Name = strings.TrimSpace(a.Name)
-	t := directories[a.Col]
-	if t == "" || a.Name == "" {
-		core.Fail("Проверьте название")
+	if in.Field < 0 || in.Field >= len(cols) || in.Field == 1 || in.Field == 2 || len(in.Cards) == 0 || len(in.Cards) > 500 {
+		return core.Problem{Code: 400, Msg: "Выберите от 1 до 500 строк и допустимое поле"}
 	}
-	q.Begin()
-	s := "INSERT INTO " + t + " VALUES($1)"
-	if q.R.Method == "DELETE" {
-		s = "DELETE FROM " + t + " WHERE name=$1"
+	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		list := append([]Card(nil), in.Cards...)
+		for i, c := range list {
+			v, err := existing(ctx, tx, c)
+			if err != nil {
+				return err
+			}
+			c.V = v
+			c.V[in.Field] = in.Value
+			if msg := Clean(&c.V); msg != "" {
+				return core.Problem{Code: 400, Msg: msg}
+			}
+			if !Allowed(actor, c.V, &v) {
+				return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
+			}
+			list[i] = c
+		}
+		return Write(ctx, tx, list, "Массовое изменение", "")
+	})
+}
+
+// CatalogMutate добавляет (method == "POST") или удаляет (method == "DELETE")
+// значение справочника из in. Требует глобального права "catalog" (403), обрезает
+// название и проверяет поле и непустое имя (400 «Проверьте название»), затем в
+// транзакции выполняет INSERT или DELETE и пишет аудит «Справочник» с detail
+// "<method> <Поле> · <имя>".
+func (Service) CatalogMutate(ctx context.Context, actor core.Actor, method string, in CatalogInput) error {
+	if err := RequireGlobal(actor, "catalog"); err != nil {
+		return err
 	}
-	_, e := q.Tx.Exec(s, a.Name)
-	core.Check(e)
-	q.Audit("Справочник", q.R.Method+" "+Fields[a.Col]+" · "+a.Name)
-	q.Commit()
-	q.Send(core.M{})
+	in.Name = strings.TrimSpace(in.Name)
+	t := directories[in.Col]
+	if t == "" || in.Name == "" {
+		return core.Problem{Code: 400, Msg: "Проверьте название"}
+	}
+	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		s := "INSERT INTO " + t + " VALUES($1)"
+		if method == "DELETE" {
+			s = "DELETE FROM " + t + " WHERE name=$1"
+		}
+		if _, err := tx.ExecContext(ctx, s, in.Name); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, "Справочник", method+" "+Fields[in.Col]+" · "+in.Name)
+	})
 }

@@ -6,7 +6,6 @@ import (
 
 	"registry3/internal/auth"
 	"registry3/internal/backups"
-	"registry3/internal/cards"
 	"registry3/internal/core"
 	"registry3/internal/httpapi"
 	"registry3/internal/imports"
@@ -37,9 +36,9 @@ func apiRoutesWithAuth(svc AuthService) []apiRoute {
 
 // apiRoutesWithServices возвращает полную таблицу маршрутов /api/ с сервисами
 // authSvc и cardsSvc для соответствующих обработчиков (при nil используются
-// auth.Service{} и cards.Service{}). Маршруты auth и операции чтения cards
-// регистрируют новые обработчики напрямую, остальные домены и мутации cards
-// пока используют временный legacy-адаптер. Только POST /api/login не требует сеанса.
+// auth.Service{} и cards.Service{}). Маршруты auth, чтения и изменения cards
+// регистрируют новые обработчики напрямую, а imports и backups пока используют
+// временный legacy-адаптер. Только POST /api/login не требует сеанса.
 func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService) []apiRoute {
 	authHandlers := NewAuthHandlers(authSvc)
 	cardsHandlers := NewCardsHandlers(cardsSvc)
@@ -53,13 +52,13 @@ func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService) []apiRout
 		{method: http.MethodGet, path: "/api/summary", handler: cardsHandlers.Summary, auth: true},
 		{method: http.MethodPost, path: "/api/query", handler: cardsHandlers.Query, auth: true},
 		{method: http.MethodPost, path: "/api/export", handler: cardsHandlers.Export, auth: true},
-		{method: http.MethodPost, path: "/api/cards", legacy: cards.Save, auth: true},
-		{method: http.MethodPut, path: "/api/cards", legacy: cards.Save, auth: true},
-		{method: http.MethodPost, path: "/api/bulk", legacy: cards.Bulk, auth: true},
+		{method: http.MethodPost, path: "/api/cards", handler: cardsHandlers.Save, auth: true},
+		{method: http.MethodPut, path: "/api/cards", handler: cardsHandlers.Save, auth: true},
+		{method: http.MethodPost, path: "/api/bulk", handler: cardsHandlers.Bulk, auth: true},
 		{method: http.MethodGet, path: "/api/history", handler: cardsHandlers.History, auth: true},
 		{method: http.MethodGet, path: "/api/catalog", handler: cardsHandlers.Catalog, auth: true},
-		{method: http.MethodPost, path: "/api/catalog", legacy: cards.CatalogMutate, auth: true},
-		{method: http.MethodDelete, path: "/api/catalog", legacy: cards.CatalogMutate, auth: true},
+		{method: http.MethodPost, path: "/api/catalog", handler: cardsHandlers.CatalogMutate, auth: true},
+		{method: http.MethodDelete, path: "/api/catalog", handler: cardsHandlers.CatalogMutate, auth: true},
 		{method: http.MethodPost, path: "/api/preview", legacy: imports.Preview, auth: true},
 		{method: http.MethodPost, path: "/api/apply", legacy: imports.Apply, auth: true},
 		{method: http.MethodGet, path: "/api/report", legacy: imports.Report, auth: true},

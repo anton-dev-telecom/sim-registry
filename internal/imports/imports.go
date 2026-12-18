@@ -1,6 +1,7 @@
 package imports
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -169,7 +170,7 @@ func Preview(q *core.Req) {
 				msg = "ICC должен быть текстом"
 			}
 		}
-		if msg == "" && !cards.Allowed(q, a, old) {
+		if msg == "" && !cards.Allowed(q.Actor, a, old) {
 			msg = "Недостаточно прав для этой строки"
 		}
 		if msg != "" {
@@ -249,7 +250,7 @@ func Apply(q *core.Req) {
 	q.Begin()
 	_, e := q.Tx.Exec("INSERT INTO import_sessions(id,actor,dept,filename,mode,added,changed,skipped,fixed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", p.ID, q.Login, q.Dept, p.File, p.Mode, p.Added, p.Changed, p.Same+len(p.Errors)+len(p.Duplicates), p.Fixed)
 	core.Check(e)
-	cards.Write(q, p.Changes, "Импорт", p.ID)
+	core.Check(cards.Write(legacyContext(q), legacyTx(q), p.Changes, "Импорт", p.ID))
 	q.Commit()
 	q.Send(core.M{})
 }
@@ -298,14 +299,14 @@ func Undo(q *core.Req) {
 	if len(ids)+len(changes) == 0 {
 		core.Fail("Не найдена история импорта")
 	}
-	cards.Action(q, "Откат импорта", "")
+	core.Check(cards.Action(legacyContext(q), legacyTx(q), "Откат импорта", ""))
 	r, e = q.Tx.Exec("UPDATE phone_numbers n SET removed=true,version=n.version+1 FROM unnest($1::bigint[],$2::bigint[]) AS a(id,v) WHERE n.id=a.id AND n.version=a.v AND NOT removed", pq.Array(ids), pq.Array(versions))
 	core.Check(e)
 	if n, _ := r.RowsAffected(); int(n) != len(ids) {
 		core.Fail("После импорта записи менялись. Откат отменён полностью")
 	}
 	if len(changes) > 0 {
-		cards.Write(q, changes, "Откат импорта", "")
+		core.Check(cards.Write(legacyContext(q), legacyTx(q), changes, "Откат импорта", ""))
 	}
 	q.Audit("Отмена загрузки", a.ID)
 	q.Commit()
@@ -346,7 +347,22 @@ func FromV2() {
 	core.Check(rows.Err())
 	rows.Close()
 	if len(list) > 0 {
-		cards.Write(q, list, "Перенос 2.0", "")
+		core.Check(cards.Write(legacyContext(q), legacyTx(q), list, "Перенос 2.0", ""))
 	}
 	q.Commit()
+}
+
+// legacyContext возвращает контекст HTTP-запроса для legacy core.Req либо
+// context.Background для CLI-операций (from-v2) без HTTP-запроса.
+func legacyContext(q *core.Req) context.Context {
+	if q != nil && q.R != nil {
+		return q.R.Context()
+	}
+	return context.Background()
+}
+
+// legacyTx обёртывает активную транзакцию q.Tx в core.TxSession с актором q
+// для вызова нового API cards до перевода импорта на core.InTx в шаге 8.
+func legacyTx(q *core.Req) *core.TxSession {
+	return core.NewTxSession(q.Tx, q.Actor)
 }

@@ -52,6 +52,13 @@ type TxSession struct {
 	actor Actor
 }
 
+// NewTxSession создаёт сессию для уже начатой транзакции tx от имени actor.
+// Предназначена для временного использования legacy-кодом (core.Req.Begin)
+// при переходе на core.InTx и удаляется вместе с core.Req.
+func NewTxSession(tx Tx, actor Actor) *TxSession {
+	return &TxSession{tx: tx, actor: actor}
+}
+
 // Raw возвращает нижележащую транзакцию (в рабочем коде *sql.Tx) для
 // вспомогательных функций, которым нужен исходный объект транзакции.
 func (s *TxSession) Raw() Tx {

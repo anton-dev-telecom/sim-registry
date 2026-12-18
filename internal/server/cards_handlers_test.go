@@ -23,13 +23,16 @@ import (
 // stubCardsService — тестовая реализация CardsService без обращения к БД.
 // Каждый метод делегирует вызов соответствующей функции или возвращает нулевой результат.
 type stubCardsService struct {
-	summaryFn func(ctx context.Context, actor core.Actor) (cards.Summary, error)
-	valuesFn  func(ctx context.Context, actor core.Actor, col int, query string) ([]cards.ValueOption, error)
-	queryFn   func(ctx context.Context, actor core.Actor, s cards.Search) (cards.CardPage, error)
-	exportFn  func(ctx context.Context, actor core.Actor, s cards.Search) ([]cards.Card, error)
-	historyFn func(ctx context.Context, actor core.Actor, id int64) (cards.History, error)
-	auditFn   func(ctx context.Context, actor core.Actor, page int, query string) ([]cards.AuditEntry, error)
-	catalogFn func(ctx context.Context, actor core.Actor) (cards.Catalog, error)
+	summaryFn       func(ctx context.Context, actor core.Actor) (cards.Summary, error)
+	valuesFn        func(ctx context.Context, actor core.Actor, col int, query string) ([]cards.ValueOption, error)
+	queryFn         func(ctx context.Context, actor core.Actor, s cards.Search) (cards.CardPage, error)
+	exportFn        func(ctx context.Context, actor core.Actor, s cards.Search) ([]cards.Card, error)
+	saveFn          func(ctx context.Context, actor core.Actor, c cards.Card, update bool) error
+	bulkFn          func(ctx context.Context, actor core.Actor, in cards.BulkInput) error
+	historyFn       func(ctx context.Context, actor core.Actor, id int64) (cards.History, error)
+	auditFn         func(ctx context.Context, actor core.Actor, page int, query string) ([]cards.AuditEntry, error)
+	catalogFn       func(ctx context.Context, actor core.Actor) (cards.Catalog, error)
+	catalogMutateFn func(ctx context.Context, actor core.Actor, method string, in cards.CatalogInput) error
 }
 
 // Summary вызывает summaryFn заглушки.
@@ -64,6 +67,22 @@ func (s stubCardsService) Export(ctx context.Context, actor core.Actor, in cards
 	return s.exportFn(ctx, actor, in)
 }
 
+// Save вызывает saveFn заглушки.
+func (s stubCardsService) Save(ctx context.Context, actor core.Actor, c cards.Card, update bool) error {
+	if s.saveFn == nil {
+		return nil
+	}
+	return s.saveFn(ctx, actor, c, update)
+}
+
+// Bulk вызывает bulkFn заглушки.
+func (s stubCardsService) Bulk(ctx context.Context, actor core.Actor, in cards.BulkInput) error {
+	if s.bulkFn == nil {
+		return nil
+	}
+	return s.bulkFn(ctx, actor, in)
+}
+
 // History вызывает historyFn заглушки.
 func (s stubCardsService) History(ctx context.Context, actor core.Actor, id int64) (cards.History, error) {
 	if s.historyFn == nil {
@@ -86,6 +105,14 @@ func (s stubCardsService) Catalog(ctx context.Context, actor core.Actor) (cards.
 		return nil, nil
 	}
 	return s.catalogFn(ctx, actor)
+}
+
+// CatalogMutate вызывает catalogMutateFn заглушки.
+func (s stubCardsService) CatalogMutate(ctx context.Context, actor core.Actor, method string, in cards.CatalogInput) error {
+	if s.catalogMutateFn == nil {
+		return nil
+	}
+	return s.catalogMutateFn(ctx, actor, method, in)
 }
 
 // serveCardsHandler выполняет HTTP-запрос через httpapi.Adapter с маппером
