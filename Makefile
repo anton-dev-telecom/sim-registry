@@ -5,6 +5,7 @@ all: build
 
 clean:
 	rm -rf build
+	find ui/dist -mindepth 1 ! -name .gitkeep -delete
 
 ui:
 	cd ui && { [ -d node_modules ] || npm ci; } && npm run build

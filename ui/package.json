@@ -4,7 +4,7 @@
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "test": "tsc",
-    "build": "tsc && esbuild src/main.tsx --bundle --minify --outfile=../web/app.js --loader:.woff2=file"
+    "build": "tsc && esbuild src/main.tsx --bundle --minify --outfile=dist/app.js --loader:.woff2=file && node -e \"require('fs').copyFileSync('index.html','dist/index.html')\""
   },
   "type": "commonjs",
   "dependencies": {

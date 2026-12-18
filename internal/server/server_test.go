@@ -10,8 +10,8 @@ import (
 
 func testAssets() fstest.MapFS {
 	return fstest.MapFS{
-		"docs/openapi.yaml": {Data: []byte("openapi: 3.0.0\n")},
-		"web/index.html":    {Data: []byte("<html>ok</html>")},
+		"docs/openapi.yaml":  {Data: []byte("openapi: 3.0.0\n")},
+		"ui/dist/index.html": {Data: []byte("<html>ok</html>")},
 	}
 }
 

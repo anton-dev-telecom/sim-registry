@@ -86,7 +86,7 @@ func handle(assets fs.FS, w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		root, _ := fs.Sub(assets, "web")
+		root, _ := fs.Sub(assets, "ui/dist")
 		http.FileServer(http.FS(root)).ServeHTTP(w, r)
 		return
 	}

@@ -23,10 +23,9 @@ node_modules/
 ui/node_modules/
 npm-debug.log*
 
-# Generated UI assets (rebuilt into web/ by `npm run build` in ui/)
-web/app.js
-web/app.css
-web/*.woff2
+# Generated UI assets (rebuilt into ui/dist/ by `npm run build` in ui/)
+/ui/dist/*
+!/ui/dist/.gitkeep
 
 # Python
 __pycache__/

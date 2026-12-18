@@ -17,7 +17,7 @@ import (
 	"registry3/internal/server"
 )
 
-//go:embed web migrations docs/openapi.yaml
+//go:embed all:ui/dist migrations docs/openapi.yaml
 var assets embed.FS
 
 func loadConfig() {

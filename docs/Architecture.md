@@ -35,4 +35,4 @@
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/sim-register .
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/SimRegister.exe .
 
-Собранные файлы клиента находятся в web. Скрипты запуска и примеры настроек находятся в deploy, шаблоны мониторинга — в docs/monitoring. Перед раскаткой проверьте версии зависимостей и выполните интеграционные тесты на отдельной БД.
+Собранные файлы клиента находятся в ui/dist и встраиваются в исполняемый файл. Скрипты запуска и примеры настроек находятся в deploy, шаблоны мониторинга — в docs/monitoring. Перед раскаткой проверьте версии зависимостей и выполните интеграционные тесты на отдельной БД.
