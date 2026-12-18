@@ -2,11 +2,12 @@ package main
 
 import (
 	"fmt"
-	"github.com/lib/pq"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/lib/pq"
 )
 
 var fields = []string{"Назначение", "№ телефона", "ICC", "IP", "Оператор", "Тариф", "Место установки", "Документооборот", "Примечание", "ПЭУ", "Статус", "Подразделение", "Устройство"}

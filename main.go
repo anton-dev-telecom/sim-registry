@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/lib/pq"
-	"github.com/pressly/goose/v3"
 	"io/fs"
 	"log"
 	"net"
@@ -22,6 +20,9 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/lib/pq"
+	"github.com/pressly/goose/v3"
 )
 
 //go:embed web migrations docs/openapi.yaml
@@ -59,7 +60,6 @@ func num(k string, d int) int {
 	return i
 }
 func jsonStr(v any) string { b, e := json.Marshal(v); check(e); return string(b) }
-func now() string          { return time.Now().Format(time.RFC3339) }
 
 var calls, failures atomic.Int64
 var opened = time.Now()
@@ -78,7 +78,7 @@ func (q *Req) body(v any) {
 }
 func (q *Req) send(v any) {
 	q.w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(q.w).Encode(v)
+	_ = json.NewEncoder(q.w).Encode(v)
 }
 func (q *Req) begin() {
 	ctx := context.Background()
@@ -130,25 +130,25 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if db.PingContext(ctx) != nil {
-			http.Error(w, "Database unavailable", 503)
+			http.Error(w, "Database unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		fmt.Fprint(w, "ok")
+		_, _ = fmt.Fprint(w, "ok")
 		return
 	}
 	if r.URL.Path == "/metrics" {
 		if os.Getenv("METRICS_TOKEN") == "" || r.Header.Get("Authorization") != "Bearer "+os.Getenv("METRICS_TOKEN") {
-			http.Error(w, "Forbidden", 403)
+			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		fmt.Fprintf(w, "sim_requests_total %d\nsim_errors_total %d\nsim_db_busy %d\nsim_uptime_seconds %.0f\n", calls.Load(), failures.Load(), db.Stats().InUse, time.Since(opened).Seconds())
+		_, _ = fmt.Fprintf(w, "sim_requests_total %d\nsim_errors_total %d\nsim_db_busy %d\nsim_uptime_seconds %.0f\n", calls.Load(), failures.Load(), db.Stats().InUse, time.Since(opened).Seconds())
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		if r.URL.Path == "/openapi.yaml" {
 			b, _ := assets.ReadFile("docs/openapi.yaml")
 			w.Header().Set("Content-Type", "application/yaml")
-			w.Write(b)
+			_, _ = w.Write(b)
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/") && r.URL.Path != "/" {
@@ -316,7 +316,8 @@ func serve(ctx context.Context) error {
 	host, _, e := net.SplitHostPort(addr)
 	check(e)
 	cert := os.Getenv("TLS_CERT")
-	if cert == "" && !net.ParseIP(host).IsLoopback() && !(strings.HasPrefix(os.Getenv("PUBLIC_URL"), "https://") && os.Getenv("TRUST_PROXY") == "1") {
+	trustedHTTPSProxy := strings.HasPrefix(os.Getenv("PUBLIC_URL"), "https://") && os.Getenv("TRUST_PROXY") == "1"
+	if cert == "" && !net.ParseIP(host).IsLoopback() && !trustedHTTPSProxy {
 		fail("Настройте TLS для доступа из сети")
 	}
 	srv := http.Server{Addr: addr, Handler: http.HandlerFunc(handle), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
@@ -327,7 +328,7 @@ func serve(ctx context.Context) error {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
-		srv.Shutdown(c)
+		_ = srv.Shutdown(c)
 	}()
 	log.Println("SIM Register 3.0", addr)
 	if cert != "" {

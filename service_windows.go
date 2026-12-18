@@ -2,9 +2,10 @@ package main
 
 import (
 	"context"
-	"golang.org/x/sys/windows/svc"
 	"log"
 	"os"
+
+	"golang.org/x/sys/windows/svc"
 )
 
 type runner struct{}

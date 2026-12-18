@@ -4,10 +4,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"github.com/lib/pq"
-	"github.com/xuri/excelize/v2"
 	"strconv"
 	"strings"
+
+	"github.com/lib/pq"
+	"github.com/xuri/excelize/v2"
 )
 
 type Issue struct {

@@ -11,10 +11,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
-	"github.com/go-ldap/ldap/v3"
-	"github.com/lib/pq"
-	"golang.org/x/crypto/argon2"
-	"golang.org/x/crypto/bcrypt"
 	"log"
 	"net/http"
 	"os"
@@ -22,6 +18,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/go-ldap/ldap/v3"
+	"github.com/lib/pq"
+	"golang.org/x/crypto/argon2"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type Actor struct {
@@ -105,7 +106,7 @@ func directoryBind(n, p string) bool {
 	if e != nil {
 		return false
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	c.SetTimeout(8 * time.Second)
 	return c.Bind(n+os.Getenv("LDAP_SUFFIX"), p) == nil
 }
