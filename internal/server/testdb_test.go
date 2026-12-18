@@ -89,7 +89,11 @@ func (c *stubDBConfig) applyPreviewExec(query string, args []driver.NamedValue) 
 	}
 	switch {
 	case strings.HasPrefix(query, "DELETE FROM previews"):
-		if len(args) > 0 {
+		if len(args) >= 2 {
+			if owner, ok := args[1].Value.(string); ok {
+				delete(c.previewRows, owner)
+			}
+		} else if len(args) > 0 {
 			if owner, ok := args[0].Value.(string); ok {
 				delete(c.previewRows, owner)
 			}
@@ -199,6 +203,17 @@ func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.N
 		if strings.Contains(query, match) {
 			rows = matchedRows
 			break
+		}
+	}
+	if c.cfg.previewRows != nil && strings.Contains(query, "SELECT payload FROM previews WHERE id=$1 AND owner_hash=$2") && len(args) >= 2 {
+		id, _ := args[0].Value.(string)
+		owner, _ := args[1].Value.(string)
+		rows = nil
+		c.cfg.mu.Lock()
+		payload, ok := c.cfg.previewRows[owner]
+		c.cfg.mu.Unlock()
+		if ok && strings.Contains(payload, `"ID":"`+id+`"`) {
+			rows = [][]driver.Value{{payload}}
 		}
 	}
 	return &stubRows{rows: rows}, nil

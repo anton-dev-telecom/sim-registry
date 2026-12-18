@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -480,6 +481,165 @@ func TestImportsServicePreviewTransaction(t *testing.T) {
 		payload, ok := cfg.previewPayload(owner)
 		if !ok || payload != oldPayload {
 			t.Fatalf("preview payload = %q (ok=%v), want previous %q", payload, ok, oldPayload)
+		}
+	})
+}
+
+// TestImportsServiceApplyDeletesPreview проверяет реальный imports.Service.Apply:
+// удаление предпросмотра по id и owner_hash входит в транзакцию, ошибка
+// удаления или нулевое число строк откатывает загрузку, а повторный Apply
+// возвращает 400 до создания новой резервной копии.
+func TestImportsServiceApplyDeletesPreview(t *testing.T) {
+	actor := core.Actor{Login: "operator", Dept: "Запад", Rights: []string{"import"}}
+	owner := auth.HashToken("apply-session")
+	plan := imports.Plan{
+		ID:      "preview-1",
+		File:    "list.xlsx",
+		Mode:    "add",
+		Added:   1,
+		Changes: []cards.Card{{ID: 0, Version: 0, V: writeTestRow("Запад")}},
+	}
+	payloadBytes, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := string(payloadBytes)
+	makeRequest := func() *http.Request {
+		req := newAuthTestRequest(http.MethodPost, "/api/apply", `{"id":"preview-1"}`, "apply-session")
+		req.RemoteAddr = "203.0.113.9:1234"
+		return req
+	}
+	newConfig := func() *stubDBConfig {
+		return &stubDBConfig{
+			previewRows: map[string]string{owner: payload},
+			execRowsByMatch: map[string]int64{
+				"UPDATE phone_numbers n SET": 0,
+				"INSERT INTO phone_numbers(": 1,
+			},
+		}
+	}
+	execIndex := func(execs []stubCall, fragment string) int {
+		for i, call := range execs {
+			if strings.Contains(call.query, fragment) {
+				return i
+			}
+		}
+		t.Fatalf("query %q not found in execs: %+v", fragment, execs)
+		return -1
+	}
+	dumpCount := func(dir string) int {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, entry := range entries {
+			if strings.HasSuffix(entry.Name(), ".dump") {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("successful apply deletes preview after cards write", func(t *testing.T) {
+		t.Setenv("PRE_IMPORT_BACKUP", "0")
+		cfg := newConfig()
+		useStubDB(t, cfg)
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Apply, makeRequest())
+
+		if rec.Code != http.StatusOK || rec.Body.String() != "{}\n" {
+			t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
+			t.Fatalf("commits=%d rollbacks=%d, want 1 and 0", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		execs := cfg.recordedExecs()
+		del := assertExecQuery(t, execs, "DELETE FROM previews WHERE id=$1 AND owner_hash=$2")
+		if len(del.args) != 2 || del.args[0] != "preview-1" || del.args[1] != owner {
+			t.Fatalf("delete args = %v, want preview-1 and %q", del.args, owner)
+		}
+		sessionIndex := execIndex(execs, "INSERT INTO import_sessions")
+		writeIndex := execIndex(execs, "INSERT INTO phone_numbers(")
+		deleteIndex := execIndex(execs, "DELETE FROM previews WHERE id=$1 AND owner_hash=$2")
+		if sessionIndex >= writeIndex || writeIndex >= deleteIndex {
+			t.Fatalf("exec order session=%d write=%d delete=%d, want session < write < delete", sessionIndex, writeIndex, deleteIndex)
+		}
+		if _, ok := cfg.previewPayload(owner); ok {
+			t.Fatal("preview still exists after successful apply")
+		}
+	})
+
+	t.Run("delete error rolls back card writes and keeps preview", func(t *testing.T) {
+		silenceLogs(t)
+		t.Setenv("PRE_IMPORT_BACKUP", "0")
+		cfg := newConfig()
+		cfg.execErrByMatch = map[string]error{
+			"DELETE FROM previews": &fakeSQLError{state: "08006"},
+		}
+		useStubDB(t, cfg)
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Apply, makeRequest())
+
+		assertPlainError(t, rec, http.StatusInternalServerError, core.ErrMsgInternal+"\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d, want 0 and 1", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		execs := cfg.recordedExecs()
+		assertExecQuery(t, execs, "INSERT INTO import_sessions")
+		assertExecQuery(t, execs, "INSERT INTO phone_numbers(")
+		assertExecQuery(t, execs, "DELETE FROM previews WHERE id=$1 AND owner_hash=$2")
+		if got, ok := cfg.previewPayload(owner); !ok || got != payload {
+			t.Fatalf("preview payload = %q (ok=%v), want %q", got, ok, payload)
+		}
+	})
+
+	t.Run("zero deleted rows rolls back and returns stale error", func(t *testing.T) {
+		t.Setenv("PRE_IMPORT_BACKUP", "0")
+		cfg := newConfig()
+		cfg.execRowsByMatch["DELETE FROM previews"] = 0
+		useStubDB(t, cfg)
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Apply, makeRequest())
+
+		assertPlainError(t, rec, http.StatusBadRequest, "Проверьте файл заново. Предпросмотр устарел\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d, want 0 and 1", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		if got, ok := cfg.previewPayload(owner); !ok || got != payload {
+			t.Fatalf("preview payload = %q (ok=%v), want %q", got, ok, payload)
+		}
+	})
+
+	t.Run("repeat apply returns 400 without new backup", func(t *testing.T) {
+		t.Setenv("PRE_IMPORT_BACKUP", "1")
+		backupDir := t.TempDir()
+		t.Setenv("BACKUP_DIR", backupDir)
+		installFakePGDump(t)
+		cfg := newConfig()
+		useStubDB(t, cfg)
+
+		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Apply, makeRequest())
+		if rec.Code != http.StatusOK || rec.Body.String() != "{}\n" {
+			t.Fatalf("first apply: status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		if got := dumpCount(backupDir); got != 1 {
+			t.Fatalf("backup files after first apply = %d, want 1", got)
+		}
+
+		rec = serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Apply, makeRequest())
+		assertPlainError(t, rec, http.StatusBadRequest, "Проверьте файл заново. Предпросмотр устарел\n")
+		if got := dumpCount(backupDir); got != 1 {
+			t.Fatalf("backup files after repeat apply = %d, want 1", got)
+		}
+		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
+			t.Fatalf("commits=%d rollbacks=%d, want 1 and 0", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		backupAudits := 0
+		for _, call := range cfg.recordedExecs() {
+			if strings.Contains(call.query, "INSERT INTO audit_log(actor,ip,action,detail)") {
+				backupAudits++
+			}
+		}
+		if backupAudits != 1 {
+			t.Fatalf("backup audit entries = %d, want 1", backupAudits)
 		}
 	})
 }

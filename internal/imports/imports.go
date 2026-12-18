@@ -416,8 +416,10 @@ func (s Service) Report(ctx context.Context, actor core.Actor, token string, in 
 // (право "import"), требует хотя бы одного изменения (400 «Нет изменений»),
 // при PRE_IMPORT_BACKUP=1 (по умолчанию) создаёт резервную копию через
 // backups.CreateBackupWithDB с возвратом ошибки, а затем в одной транзакции core.InTx
-// вставляет import_sessions и записывает изменения карточек через cards.Write
-// с действием «Импорт» и batch = ID предпросмотра.
+// вставляет import_sessions, записывает изменения карточек через cards.Write
+// с действием «Импорт» и batch = ID предпросмотра и удаляет предпросмотр.
+// Если предпросмотр не удалён, транзакция откатывается с ошибкой 400
+// «Проверьте файл заново. Предпросмотр устарел».
 func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in ApplyInput) error {
 	p, err := s.loadPlan(ctx, actor, token, in.ID)
 	if err != nil {
@@ -435,7 +437,21 @@ func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in A
 		if _, err := tx.ExecContext(ctx, "INSERT INTO import_sessions(id,actor,dept,filename,mode,added,changed,skipped,fixed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", p.ID, actor.Login, actor.Dept, p.File, p.Mode, p.Added, p.Changed, p.Same+len(p.Errors)+len(p.Duplicates), p.Fixed); err != nil {
 			return err
 		}
-		return cards.Write(ctx, tx, p.Changes, "Импорт", p.ID)
+		if err := cards.Write(ctx, tx, p.Changes, "Импорт", p.ID); err != nil {
+			return err
+		}
+		r, err := tx.ExecContext(ctx, "DELETE FROM previews WHERE id=$1 AND owner_hash=$2", in.ID, token)
+		if err != nil {
+			return err
+		}
+		n, err := r.RowsAffected()
+		if err != nil {
+			return core.ToProblem(err)
+		}
+		if n != 1 {
+			return core.Problem{Code: 400, Msg: "Проверьте файл заново. Предпросмотр устарел"}
+		}
+		return nil
 	})
 }
 
