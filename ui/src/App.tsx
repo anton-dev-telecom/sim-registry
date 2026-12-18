@@ -48,7 +48,6 @@ import {
   type Card,
   type CardsPage,
 } from "./domain/card";
-import { perms } from "./domain/permissions";
 import { AuthProvider, useAuth } from "./state/AuthContext";
 import { ToastProvider, useToast } from "./state/ToastContext";
 import {
@@ -68,7 +67,6 @@ import {
   previewImport,
   undoImport,
 } from "./api/imports";
-import { deleteSession, getAdmin, saveRole, saveUser } from "./api/admin";
 import {
   PAGES,
   pageTitle,
@@ -89,6 +87,7 @@ import { HomePage } from "./pages/HomePage";
 import { AuditPage } from "./pages/AuditPage";
 import { CatalogPage } from "./pages/CatalogPage";
 import { SystemPage } from "./pages/SystemPage";
+import { AdminPage } from "./pages/admin/AdminPage";
 export function App() {
   return (
     <ToastProvider>
@@ -220,7 +219,7 @@ function AppContent() {
               ) : page === "catalog" ? (
                 <CatalogPage />
               ) : page === "users" ? (
-                <Admin />
+                <AdminPage />
               ) : page === "audit" ? (
                 <AuditPage />
               ) : (
@@ -1230,236 +1229,3 @@ function Import({ go }: { go: Go }) {
     </>
   );
 }
-function Admin() {
-  const { user } = useAuth();
-  const { notify, reportError } = useToast();
-  const [rev, R] = state(0),
-    [tab, T] = state(0),
-    [u, U] = state<D>(),
-    [role, L] = state<D>(),
-    d = useData(getAdmin, rev, reportError),
-    cat = useData(getCatalog, rev, reportError);
-  function done() {
-    U(undefined);
-    L(undefined);
-    R(rev + 1);
-    notify("Сохранено");
-  }
-  return (
-    <>
-      <Title text="Пользователи и доступ">
-        {tab !== 2 && (
-          <button
-            className="primary"
-            onClick={() =>
-              tab === 0
-                ? U({ role: "Наблюдатель", login: "", enabled: true })
-                : L({ rights: [], name: "" })
-            }
-          >
-            <Plus />
-            {tab === 0 ? "Добавить пользователя" : "Создать роль"}
-          </button>
-        )}
-      </Title>
-      <article>
-        <div className="line">
-          {["Учётные записи", "Роли и права", "Сеансы"].map((s, i) => (
-            <button
-              key={s}
-              onClick={() => T(i)}
-              className={tab === i ? "on" : ""}
-            >
-              {s}
-            </button>
-          ))}
-          <span className="grow" />
-          <button onClick={() => R(rev + 1)}>
-            <RefreshCw />
-          </button>
-        </div>
-        {d &&
-          tab === 0 &&
-          d.users.map((r: D) => (
-            <div className="line setting" key={r.login}>
-              <strong>{r.login}</strong> {r.role} ·{" "}
-              {r.dept || "Все подразделения"} {r.directory && "· LDAP"}{" "}
-              {r.otp && "· 2FA"}
-              {!r.enabled && "· Отключён"}
-              <span className="grow" />
-              <button
-                disabled={user.Login === r.login}
-                onClick={() => U({ ...r, existing: true })}
-              >
-                Изменить
-              </button>
-            </div>
-          ))}
-        {d &&
-          tab === 1 &&
-          d.roles.map((r: D) => (
-            <div className="setting line" key={r.name}>
-              <div>
-                <strong>{r.name}</strong>
-                <small>
-                  {r.rights.includes("*")
-                    ? "Все права"
-                    : [
-                        "Просмотр",
-                        ...r.rights.map((k: string) => perms[k]),
-                      ].join(" · ")}
-                </small>
-              </div>
-              <span className="grow" />
-              <button
-                disabled={r.rights.includes("*")}
-                onClick={() => L({ ...r, existing: true })}
-              >
-                Настроить
-              </button>
-            </div>
-          ))}
-        {d &&
-          tab === 2 &&
-          d.sessions.map((r: D) => (
-            <div className="setting line" key={r.id}>
-              <strong>{r.login}</strong>
-              {r.ip} · {date(r.seen)}
-              <span className="grow" />
-              <Do
-                disabled={r.self}
-                task={async () => {
-                  await deleteSession(r.id);
-                  done();
-                }}
-              >
-                {r.self ? "Этот сеанс" : "Завершить"}
-              </Do>
-            </div>
-          ))}
-      </article>
-      {d && u && (
-        <Dialog title="Учётная запись" small close={() => U(undefined)}>
-          <label>
-            Логин
-            <input
-              value={u.login}
-              disabled={u.existing}
-              onChange={(e) => U({ ...u, login: e.target.value })}
-            />
-          </label>
-          <label>
-            Роль
-            <select
-              value={u.role}
-              onChange={(e) => U({ ...u, role: e.target.value })}
-            >
-              {d.roles.map((r: D) => (
-                <option key={r.name}>{r.name}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Подразделение
-            <select
-              value={u.dept || ""}
-              onChange={(e) => U({ ...u, dept: e.target.value })}
-            >
-              <option value="">Все подразделения</option>
-              {cat?.[11].map((r: D) => (
-                <option key={r.name}>{r.name}</option>
-              ))}
-            </select>
-          </label>
-          {d.ldap && (
-            <label className="inline">
-              <input
-                type="checkbox"
-                checked={!!u.directory}
-                onChange={(e) => U({ ...u, directory: e.target.checked })}
-              />
-              Доменная учётная запись
-            </label>
-          )}
-          {!u.directory && (
-            <label>
-              Пароль · от {user.Min} символов
-              <input
-                type="password"
-                autoComplete="new-password"
-                placeholder={u.existing ? "Оставьте пустым для сохранения" : ""}
-                onChange={(e) => U({ ...u, password: e.target.value })}
-              />
-            </label>
-          )}
-          <label className="inline">
-            <input
-              type="checkbox"
-              checked={u.enabled}
-              onChange={(e) => U({ ...u, enabled: e.target.checked })}
-            />
-            Вход разрешён
-          </label>
-          {u.otp && (
-            <label className="inline">
-              <input
-                type="checkbox"
-                onChange={(e) => U({ ...u, reset: e.target.checked })}
-              />
-              Сбросить второй фактор
-            </label>
-          )}
-          <Do
-            primary
-            task={async () => {
-              await saveUser(u);
-              done();
-            }}
-          >
-            Сохранить
-          </Do>
-        </Dialog>
-      )}
-      {role && (
-        <Dialog title="Права роли" small close={() => L(undefined)}>
-          <label>
-            Название
-            <input
-              value={role.name}
-              disabled={role.existing}
-              onChange={(e) => L({ ...role, name: e.target.value })}
-            />
-          </label>
-          <p>Просмотр доступен всем ролям.</p>
-          {Object.keys(perms).map((k) => (
-            <label key={k} className="inline">
-              <input
-                type="checkbox"
-                checked={role.rights.includes(k)}
-                onChange={(e) =>
-                  L({
-                    ...role,
-                    rights: e.target.checked
-                      ? [...role.rights, k]
-                      : role.rights.filter((a: string) => a !== k),
-                  })
-                }
-              />
-              {perms[k]}
-            </label>
-          ))}
-          <Do
-            primary
-            task={async () => {
-              await saveRole(role);
-              done();
-            }}
-          >
-            Сохранить
-          </Do>
-        </Dialog>
-      )}
-    </>
-  );
-}
-
