@@ -84,8 +84,8 @@ func CreateBackup(ctx context.Context, actor, ip string) (string, error) {
 // Возвращает имя файла либо ошибку: 400 «Уже создаётся копия. Повторите позже»
 // при занятой блокировке, 400 с сообщением о pg_dump при сбое команды и
 // нормализованную через core.ToProblem ошибку ФС/БД (500 без деталей) в
-// остальных случаях. Используется HTTP-путём (Service.Backup, imports.Apply)
-// и паникующей обёрткой MakeBackup для CLI/планировщика.
+// остальных случаях. Используется HTTP-путём (Service.Backup, imports.Apply),
+// планировщиком Schedule и CLI через паникующую обёртку MakeBackup.
 func CreateBackupWithDB(ctx context.Context, db *sql.DB, actor, ip string) (string, error) {
 	if !backupLock.TryLock() {
 		return "", core.Problem{Code: 400, Msg: "Уже создаётся копия. Повторите позже"}
@@ -118,10 +118,10 @@ func CreateBackupWithDB(ctx context.Context, db *sql.DB, actor, ip string) (stri
 }
 
 // MakeBackup создаёт резервную копию через CreateBackup и возвращает имя
-// файла. Это совместимая паникующая обёртка только для CLI и планировщика
-// (backups.Schedule); HTTP-путь вызывает CreateBackup/Service.Backup и
-// возвращает ошибку явно. При ошибке паникует значением error (core.Problem для
-// блокировки и сбоя pg_dump, нормализованная ошибка для ФС/БД).
+// файла. Это совместимая паникующая обёртка только для CLI; HTTP-путь и
+// планировщик вызывают CreateBackup/Service.Backup и обрабатывают ошибку явно.
+// При ошибке паникует значением error (core.Problem для блокировки и сбоя
+// pg_dump, нормализованная ошибка для ФС/БД).
 func MakeBackup(actor, ip string) string {
 	name, err := CreateBackup(context.Background(), actor, ip)
 	if err != nil {
@@ -185,12 +185,38 @@ func (svc Service) System(ctx context.Context, actor core.Actor) (SystemStatus, 
 	return status, nil
 }
 
+// scheduleInterval задаёт период обслуживания, а scheduleTickTimeout ограничивает
+// один тик вместе с возможным pg_dump (у CreateBackup свой предел 4 минуты).
+const (
+	scheduleInterval    = time.Minute
+	scheduleTickTimeout = 5 * time.Minute
+	scheduleCleanupSQL  = "DELETE FROM sessions WHERE NOT (" + auth.Live + "); DELETE FROM previews WHERE created<now()-interval '30 min'"
+)
+
+// runScheduleTick выполняет один тик планировщика с дочерним контекстом и
+// таймаутом: удаляет просроченные сеансы и предпросмотры, а в BACKUP_TIME
+// (по умолчанию "02:00") один раз в сутки создаёт копию. Ошибки очистки и
+// создания копии логируются, чтобы планировщик продолжил работу.
+func runScheduleTick(ctx context.Context, now time.Time, last *string) {
+	tickCtx, cancel := context.WithTimeout(ctx, scheduleTickTimeout)
+	defer cancel()
+	if _, err := core.DB.ExecContext(tickCtx, scheduleCleanupSQL); err != nil {
+		log.Printf("scheduled cleanup failed: %v", err)
+	}
+	if now.Format("15:04") == config.Env("BACKUP_TIME", "02:00") && *last != now.Format("20060102") {
+		*last = now.Format("20060102")
+		if _, err := CreateBackup(tickCtx, "schedule", "local"); err != nil {
+			log.Printf("scheduled backup failed: %v", err)
+		}
+	}
+}
+
 // Schedule runs maintenance every minute until ctx is cancelled: it deletes
-// expired sessions and previews older than 30 minutes, and starts MakeBackup
-// once per day at BACKUP_TIME (default "02:00"). Panics in a tick are logged
-// and recovered so the scheduler keeps running.
+// expired sessions and previews older than 30 minutes, and starts CreateBackup
+// once per day at BACKUP_TIME (default "02:00"). Errors and panics in a tick are
+// logged so the scheduler keeps running.
 func Schedule(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
+	ticker := time.NewTicker(scheduleInterval)
 	defer ticker.Stop()
 	last := ""
 	for {
@@ -204,12 +230,7 @@ func Schedule(ctx context.Context) {
 						log.Print(e)
 					}
 				}()
-				_, e := core.DB.Exec("DELETE FROM sessions WHERE NOT (" + auth.Live + "); DELETE FROM previews WHERE created<now()-interval '30 min'")
-				core.Check(e)
-				if t.Format("15:04") == config.Env("BACKUP_TIME", "02:00") && last != t.Format("20060102") {
-					last = t.Format("20060102")
-					MakeBackup("schedule", "local")
-				}
+				runScheduleTick(ctx, t, &last)
 			}()
 		}
 	}

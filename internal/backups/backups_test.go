@@ -1,11 +1,18 @@
 package backups
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"registry3/internal/core"
 )
@@ -163,4 +170,179 @@ func TestScheduleStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	Schedule(ctx)
+}
+
+// scheduleStubDriver — минимальный драйвер БД для тестов планировщика.
+type scheduleStubDriver struct {
+	mu          sync.Mutex
+	queries     []string
+	deadline    time.Time
+	hasDeadline bool
+	execErr     error
+}
+
+// Open возвращает тестовое соединение для драйвера.
+func (d *scheduleStubDriver) Open(string) (driver.Conn, error) {
+	return &scheduleStubConn{drv: d}, nil
+}
+
+// recordedQueries возвращает копию записанных запросов ExecContext.
+func (d *scheduleStubDriver) recordedQueries() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.queries...)
+}
+
+// recordedDeadline возвращает последний deadline контекста ExecContext.
+func (d *scheduleStubDriver) recordedDeadline() (time.Time, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.deadline, d.hasDeadline
+}
+
+// scheduleConnector создаёт соединения с общим тестовым драйвером через sql.OpenDB.
+type scheduleConnector struct {
+	drv *scheduleStubDriver
+}
+
+// Connect возвращает новое тестовое соединение.
+func (c scheduleConnector) Connect(context.Context) (driver.Conn, error) {
+	return &scheduleStubConn{drv: c.drv}, nil
+}
+
+// Driver возвращает тестовый драйвер.
+func (c scheduleConnector) Driver() driver.Driver { return c.drv }
+
+// scheduleStubConn — тестовое соединение, записывающее контекст и запросы.
+type scheduleStubConn struct {
+	drv *scheduleStubDriver
+}
+
+// Prepare не поддерживается тестовым соединением.
+func (c *scheduleStubConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("prepare not supported")
+}
+
+// Close закрывает тестовое соединение.
+func (c *scheduleStubConn) Close() error { return nil }
+
+// Begin не поддерживается тестовым соединением.
+func (c *scheduleStubConn) Begin() (driver.Tx, error) {
+	return nil, errors.New("transactions not supported")
+}
+
+// ExecContext записывает запрос и deadline контекста, затем возвращает
+// настроенную ошибку либо одну затронутую строку.
+func (c *scheduleStubConn) ExecContext(ctx context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	c.drv.mu.Lock()
+	defer c.drv.mu.Unlock()
+	c.drv.queries = append(c.drv.queries, query)
+	if deadline, ok := ctx.Deadline(); ok {
+		c.drv.deadline, c.drv.hasDeadline = deadline, true
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c.drv.execErr != nil {
+		return nil, c.drv.execErr
+	}
+	return driver.RowsAffected(1), nil
+}
+
+// useScheduleDB подменяет core.DB тестовым пулом до конца теста.
+func useScheduleDB(t *testing.T, drv *scheduleStubDriver) {
+	t.Helper()
+	db := sql.OpenDB(scheduleConnector{drv: drv})
+	prev := core.DB
+	core.DB = db
+	t.Cleanup(func() {
+		core.DB = prev
+		_ = db.Close()
+	})
+}
+
+// captureScheduleLog перехватывает вывод log до конца теста.
+func captureScheduleLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(prev) })
+	return &buf
+}
+
+// TestScheduleTickCanceledContext проверяет, что отменённый контекст тика
+// приводит к записанной ошибке очистки без паники и без запуска копии.
+func TestScheduleTickCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	drv := &scheduleStubDriver{}
+	useScheduleDB(t, drv)
+	t.Setenv("BACKUP_TIME", "00:00")
+	logged := captureScheduleLog(t)
+	last := "keep"
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.Local)
+	runScheduleTick(ctx, now, &last)
+	if last != "keep" {
+		t.Fatalf("last = %q, want unchanged", last)
+	}
+	if !strings.Contains(logged.String(), "scheduled cleanup failed") || !strings.Contains(logged.String(), context.Canceled.Error()) {
+		t.Fatalf("log = %q, want cleanup cancellation error", logged.String())
+	}
+}
+
+// TestScheduleTickPgDumpFailureDoesNotPanic проверяет, что сбой pg_dump
+// логируется без паники, а очистка получает контекст с таймаутом тика.
+func TestScheduleTickPgDumpFailureDoesNotPanic(t *testing.T) {
+	t.Setenv("BACKUP_DIR", t.TempDir())
+	t.Setenv("PG_DUMP", "false")
+	t.Setenv("BACKUP_TIME", "02:00")
+	drv := &scheduleStubDriver{}
+	useScheduleDB(t, drv)
+	logged := captureScheduleLog(t)
+	last := ""
+	now := time.Date(2026, 12, 18, 2, 0, 0, 0, time.Local)
+	runScheduleTick(context.Background(), now, &last)
+	if last != "20261218" {
+		t.Fatalf("last = %q, want 20261218", last)
+	}
+	queries := drv.recordedQueries()
+	if len(queries) != 1 || !strings.HasPrefix(queries[0], "DELETE FROM sessions") {
+		t.Fatalf("queries = %v, want cleanup", queries)
+	}
+	deadline, ok := drv.recordedDeadline()
+	if !ok {
+		t.Fatal("cleanup context has no deadline")
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 || remaining > scheduleTickTimeout {
+		t.Fatalf("cleanup deadline in %v, want within %v", remaining, scheduleTickTimeout)
+	}
+	if !strings.Contains(logged.String(), "scheduled backup failed") {
+		t.Fatalf("log = %q, want backup error", logged.String())
+	}
+}
+
+// TestScheduleTickCleanupErrorContinues проверяет, что ошибка очистки
+// логируется, а планировщик всё равно пытается создать копию.
+func TestScheduleTickCleanupErrorContinues(t *testing.T) {
+	t.Setenv("BACKUP_DIR", t.TempDir())
+	t.Setenv("PG_DUMP", "false")
+	t.Setenv("BACKUP_TIME", "02:00")
+	drv := &scheduleStubDriver{execErr: errors.New("cleanup failed")}
+	useScheduleDB(t, drv)
+	logged := captureScheduleLog(t)
+	last := ""
+	now := time.Date(2026, 12, 18, 2, 0, 0, 0, time.Local)
+	runScheduleTick(context.Background(), now, &last)
+	if last != "20261218" {
+		t.Fatalf("last = %q, want 20261218", last)
+	}
+	text := logged.String()
+	if !strings.Contains(text, "scheduled cleanup failed") || !strings.Contains(text, "cleanup failed") {
+		t.Fatalf("log = %q, want cleanup error", text)
+	}
+	if !strings.Contains(text, "scheduled backup failed") {
+		t.Fatalf("log = %q, want backup error", text)
+	}
 }

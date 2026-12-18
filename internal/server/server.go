@@ -20,17 +20,18 @@ import (
 )
 
 // Connect opens the PostgreSQL pool in core.DB using PG* environment
-// variables with connect, statement, and lock timeouts, configures pool limits
-// (DB_POOL, default 20; 10 idle; 30-minute connection lifetime), and verifies
-// connectivity and PostgreSQL >= 14. Panics on connection errors or older
-// server versions.
+// variables with connect, statement, lock, and idle transaction timeouts,
+// configures pool limits (DB_POOL, default 20; 10 idle; 30-minute connection
+// lifetime; 10-minute idle time), and verifies connectivity and PostgreSQL >= 14.
+// Panics on connection errors or older server versions.
 func Connect() {
 	var e error
-	core.DB, e = sql.Open("postgres", "connect_timeout=8 statement_timeout=120000 lock_timeout=15000")
+	core.DB, e = sql.Open("postgres", "connect_timeout=8 statement_timeout=120000 lock_timeout=15000 application_name=sim-register idle_in_transaction_session_timeout=30000")
 	core.Check(e)
 	core.DB.SetMaxOpenConns(config.Num("DB_POOL", 20))
 	core.DB.SetMaxIdleConns(10)
 	core.DB.SetConnMaxLifetime(30 * time.Minute)
+	core.DB.SetConnMaxIdleTime(10 * time.Minute)
 	var version int
 	core.Check(core.DB.QueryRow("SHOW server_version_num").Scan(&version))
 	if version < 140000 {
@@ -77,7 +78,16 @@ func Serve(ctx context.Context, assets fs.FS) error {
 	}
 	addr := config.Env("LISTEN", "127.0.0.1:38764")
 	srv := http.Server{Addr: addr, Handler: Handler(assets), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second}
-	go backups.Schedule(ctx)
+	schedCtx, stopScheduler := context.WithCancel(ctx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		backups.Schedule(schedCtx)
+	}()
+	defer func() {
+		stopScheduler()
+		<-schedulerDone
+	}()
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
