@@ -1,0 +1,24 @@
+# UTF-8. Replace settings before starting the application.
+PGHOST=127.0.0.1
+PGPORT=5432
+PGDATABASE=registry
+PGUSER=simapp
+PGPASSWORD=
+PGSSLMODE=disable
+# Set only for the first init and remove afterwards
+INIT_PASSWORD=
+LISTEN=127.0.0.1:38764
+DB_POOL=20
+PASS_MIN=12
+LOGIN_LIMIT=8
+PRE_IMPORT_BACKUP=1
+BACKUP_TIME=02:00
+# BACKUP_DIR=/var/lib/sim-register/backups
+# PG_DUMP=C:\Program Files\PostgreSQL\14\bin\pg_dump.exe
+# LISTEN=0.0.0.0:38764
+# TLS_CERT=server.crt
+# TLS_KEY=server.key
+# PUBLIC_URL=https://sim.example.org
+# METRICS_TOKEN=
+# LDAP_URL=ldaps://dc.example.org:636
+# LDAP_SUFFIX=@example.org

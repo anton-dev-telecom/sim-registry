@@ -1,0 +1,23 @@
+[Unit]
+Description=SIM Register 3
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=simreg
+Group=simreg
+Environment=SIM_CONFIG=/etc/sim-register.conf
+Environment=BACKUP_DIR=/var/lib/sim-register/backups
+StateDirectory=sim-register
+ExecStart=/opt/sim-register/sim-register
+UMask=0077
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=45
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/sim-register
+[Install]
+WantedBy=multi-user.target

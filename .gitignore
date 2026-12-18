@@ -1,0 +1,35 @@
+# Local configuration and secrets
+sim.conf
+.env
+*.log
+
+# Runtime data and backups
+backups/
+
+# Build artifacts
+sim-register
+SimRegister.exe
+Linux/
+Windows/
+*.exe
+*.test
+*.out
+
+# Go workspace and test artifacts
+.idea/
+.vscode/
+*.swp
+
+# Node / UI build dependencies
+node_modules/
+ui/node_modules/
+npm-debug.log*
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local tooling
+.serena/
+.cache/

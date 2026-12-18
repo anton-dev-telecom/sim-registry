@@ -1,0 +1,10 @@
+{
+  auto_https disable_redirects
+}
+https://{$SERVER_NAME} {
+  tls internal
+  encode gzip
+  reverse_proxy app:38764 {
+    header_up X-Real-IP {remote_host}
+  }
+}

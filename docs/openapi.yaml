@@ -1,0 +1,992 @@
+openapi: 3.0.3
+info:
+  title: Реестр SIM
+  version: 3.0.0
+  description: Каждый запрос изменения и POST-запрос требует X-Registry со значением
+    3. Сеанс передаётся через cookie sim3. Доступ зависит от роли и подразделения.
+security:
+- session: []
+paths:
+  /api/login:
+    post:
+      summary: Вход. При challenge повторите запрос с кодом
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  challenge:
+                    type: boolean
+                  success:
+                    type: boolean
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+                code:
+                  type: string
+      security: []
+  /api/me:
+    get:
+      summary: Профиль
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Login:
+                    type: string
+                  Dept:
+                    type: string
+                  Role:
+                    type: string
+                  IP:
+                    type: string
+                  Rights:
+                    type: array
+                    items:
+                      type: string
+                  OTP:
+                    type: boolean
+                  Min:
+                    type: integer
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/password:
+    post:
+      summary: Смена пароля
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current:
+                  type: string
+                password:
+                  type: string
+                code:
+                  type: string
+  /api/otp:
+    post:
+      summary: Двухфакторная защита. При отключении не передавайте secret
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                secret:
+                  type: string
+                password:
+                  type: string
+                code:
+                  type: string
+  /api/logout:
+    post:
+      summary: Выход
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/summary:
+    get:
+      summary: Сводка и последние события
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/values:
+    get:
+      summary: До 200 различных значений
+      parameters:
+      - name: col
+        in: query
+        schema:
+          type: integer
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    v:
+                      type: string
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/query:
+    post:
+      summary: Поиск, сортировка и фильтры
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Card'
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Search'
+  /api/export:
+    post:
+      summary: Экспорт выборки
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Search'
+  /api/cards:
+    post:
+      summary: Создание с ID 0
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Card'
+    put:
+      summary: Изменение с текущим Version
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Card'
+  /api/history:
+    get:
+      summary: История номера
+      parameters:
+      - name: id
+        in: query
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/bulk:
+    post:
+      summary: До 500 пар ID и Version
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cards:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Card'
+                field:
+                  type: integer
+                value:
+                  type: string
+  /api/catalog:
+    get:
+      summary: Списки справочников
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+    post:
+      summary: Изменение справочника
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                col:
+                  type: integer
+                name:
+                  type: string
+    delete:
+      summary: Изменение справочника
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                col:
+                  type: integer
+                name:
+                  type: string
+  /api/preview:
+    post:
+      summary: Первый вызов stage=headers. Второй с mapping в виде JSON-массива индексов,
+        -1 означает пропуск.
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                stage:
+                  type: string
+                mapping:
+                  type: string
+                mode:
+                  type: string
+                  enum:
+                  - add
+                  - update
+  /api/report:
+    get:
+      summary: Отчёт за текущий сеанс
+      parameters:
+      - name: id
+        in: query
+        schema:
+          type: string
+      - name: type
+        in: query
+        schema:
+          type: string
+          enum:
+          - duplicates
+          - errors
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/apply:
+    post:
+      summary: Подтвердить загрузку
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+  /api/undo:
+    post:
+      summary: Откатить загрузку
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+  /api/batches:
+    get:
+      summary: История загрузок
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/audit:
+    get:
+      summary: Журнал. 50 записей и одна для проверки продолжения
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/admin:
+    get:
+      summary: Пользователи, роли и активные сеансы
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/users:
+    put:
+      summary: Создать или изменить пользователя
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                existing:
+                  type: boolean
+                  default: false
+                  description: При изменении укажите true. По умолчанию создаётся новая запись.
+                login:
+                  type: string
+                password:
+                  type: string
+                dept:
+                  type: string
+                role:
+                  type: string
+                directory:
+                  type: boolean
+                enabled:
+                  type: boolean
+                reset:
+                  type: boolean
+  /api/roles:
+    put:
+      summary: Создать или изменить роль
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                existing:
+                  type: boolean
+                  default: false
+                  description: При изменении укажите true. По умолчанию создаётся новая запись.
+                name:
+                  type: string
+                rights:
+                  type: array
+                  items:
+                    type: string
+  /api/sessions:
+    delete:
+      summary: Завершить сеанс
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+  /api/system:
+    get:
+      summary: Мониторинг
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/backup:
+    post:
+      summary: Сделать резервную копию
+      parameters:
+      - in: header
+        name: X-Registry
+        required: true
+        schema:
+          type: string
+          enum:
+          - '3'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /healthz:
+    get:
+      summary: Доступность БД
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      security: []
+  /metrics:
+    get:
+      summary: Показатели Prometheus
+      parameters: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          description: Ошибка проверки, доступа или конфликт
+          content:
+            text/plain:
+              schema:
+                type: string
+      security:
+      - metrics: []
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      name: sim3
+      in: cookie
+    metrics:
+      type: http
+      scheme: bearer
+  schemas:
+    Card:
+      type: object
+      properties:
+        ID:
+          type: integer
+        Version:
+          type: integer
+        V:
+          type: array
+          items:
+            type: string
+          minItems: 13
+          maxItems: 13
+          description: Назначение, номер (10 цифр), ICC, IPv4, оператор, тариф, место,
+            документооборот, примечание, ПЭУ, статус, подразделение, устройство. Нумерация
+            с 0.
+    Filter:
+      type: object
+      properties:
+        col:
+          type: integer
+        op:
+          type: string
+          enum:
+          - contains
+          - not
+          - eq
+          - neq
+          - start
+          - end
+          - empty
+          - filled
+          - list
+        value:
+          type: string
+        values:
+          type: array
+          items:
+            type: string
+    Search:
+      type: object
+      properties:
+        text:
+          type: string
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 200
+        filters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Filter'
+        sort:
+          type: array
+          items:
+            type: object
+            properties:
+              col:
+                type: integer
+              desc:
+                type: boolean
