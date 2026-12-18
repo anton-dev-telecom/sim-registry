@@ -15,6 +15,7 @@
 - Go unit tests (no DB needed): `go test ./...`; single: `go test ./... -run TestValidation`. Also `go vet ./...`.
 - Format and lint Go (golangci-lint v2 config in `.golangci.yml`): `golangci-lint fmt` (gofmt + goimports), `golangci-lint run ./...`.
 - Lint SQL (config in `.sqlfluff`, PostgreSQL dialect): `sqlfluff lint migrations deploy/Create.sql`; fix with `sqlfluff fix migrations deploy/Create.sql`. Also run by `make lint` (`SQLFLUFF=/path/to/sqlfluff` override supported).
+- Lint Markdown (config in `.markdownlint-cli2.yaml`; `AGENTS.md` is ignored): `markdownlint-cli2 '**/*.md'`. Also run by `make lint` (`MDLINT=/path/to/markdownlint-cli2` override supported).
 - Binaries go to `build/` (gitignored): `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/sim-register .`; Windows: same with `GOOS=windows` and output `build/SimRegister.exe`.
 - Rebuild UI before producing a binary whenever `ui/` changed, since the binary embeds `ui/dist/`. `make build` / `make build-windows` do this automatically (`ui` target installs deps if missing and runs `npm run build`). Go itself has no pre-build hook; always use `make build` or run `(cd ui && npm run build)` before `go build`.
 - No CI config exists.
