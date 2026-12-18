@@ -1,11 +1,16 @@
-.PHONY: ui lint test build build-windows
+.PHONY: ui sql-lint lint test build build-windows
+SQLFLUFF ?= sqlfluff
 
 ui:
 	cd ui && { [ -d node_modules ] || npm ci; } && npm run build
 
+sql-lint:
+	$(SQLFLUFF) lint migrations deploy/Create.sql
+
 lint:
 	cd ui && { [ -d node_modules ] || npm ci; } && npm run lint
 	go vet ./...
+	$(MAKE) sql-lint
 
 test:
 	go test ./...
