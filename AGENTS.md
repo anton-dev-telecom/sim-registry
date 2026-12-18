@@ -1,0 +1,36 @@
+# AGENTS.md
+
+## Layout and entrypoints
+- Single Go `package main` (module `registry3`, Go 1.24.4). No framework or router library: routes are switched in `handle()` in `main.go`; domain handlers live in `auth.go`, `cards.go` (validation/query/catalog/history), `imports.go` (Excel preview/apply/undo/reports), `backups.go`.
+- `main.go` embeds `web`, `migrations`, and `docs/openapi.yaml` via `//go:embed`. Server changes that touch static files or migrations require rebuilding the binary; there are no runtime asset files.
+- UI source is `ui/app.tsx` + `ui/app.css`. Generated, committed assets are `web/app.js`, `web/app.css`, and `web/*.woff2`; never hand-edit those. Edit `ui/` and rebuild.
+- Runtime needs PostgreSQL 14+ with `pg_trgm`, and `pg_dump` matching the server major version.
+
+## Commands
+- UI typecheck + bundle: `(cd ui && npm ci && npm run build)`. `npm test` alone is only `tsc` (does not update `web/`).
+- Go unit tests (no DB needed): `go test ./...`; single: `go test ./... -run TestValidation`. Also `go vet ./...`.
+- Binaries: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o sim-register .`; Windows: same with `GOOS=windows` and output `SimRegister.exe`.
+- Rebuild UI before producing a binary whenever `ui/` changed, since the binary embeds `web/`.
+- No CI, linter, or formatter config exists.
+
+## Integration tests
+- `tests/*.py` are not unit tests and are not safe against real data: they mutate a freshly initialized database.
+- Prerequisites: Python 3 with `httpx` and `openpyxl`; a disposable server initialized with `init`, where `TEST_PASSWORD` is the admin password and `TEST_URL` is its origin without a trailing slash.
+- Run `python tests/smoke.py` first, then `python tests/access.py` against the same fresh instance. `tests/bench.py` requires a separate empty database whose name starts with `bench`, plus working `psql`/`pg_dump` and the same `TEST_*` variables.
+- `main_test.go` only covers pure helpers `validate` and `importIPv4`; there is no Go HTTP test harness.
+
+## Runtime and config gotchas
+- On startup the process `chdir`s to the executable's directory and reads `sim.conf` there (or the path in `SIM_CONFIG`). Format is `KEY=VALUE` lines, no quotes; existing environment variables win over the file.
+- CLI subcommands: `init`, `migrate`, `from-v2`, `backup`, `audit-restore`. `init` runs migrations then bootstrap; it needs `INIT_PASSWORD` and creates `admin` only when `staff` is empty.
+- Server refuses to start unless an enabled `Администратор` exists (run `init` first). Default `LISTEN=127.0.0.1:38764`. Non-loopback listen requires `TLS_CERT`/`TLS_KEY`, or `PUBLIC_URL=https://...` with `TRUST_PROXY=1` behind a proxy.
+- DB config comes from `PG*` env vars (`connect()` plus `lib/pq`). Defaults include `DB_POOL=20`, `PASS_MIN=12`, `BACKUP_DIR=backups`, `BACKUP_TIME=02:00`.
+- Migrations are embedded goose SQL files in `migrations/NNN_*.sql`; add new numbered migrations rather than editing released ones.
+- `deploy/compose.yaml` runs the prebuilt `deploy/sim-register` inside the `postgres:14.25-alpine` image (no app Dockerfile), with Caddy as TLS proxy. Never commit `.env` or `sim.conf`.
+
+## API and domain conventions
+- User-facing strings (UI, API errors, audit actions, Excel headers, statuses, roles) are Russian; preserve wording when editing existing flows.
+- `cards.go` defines the 13 card fields as parallel `fields` (Russian headers), `cols` (DB columns), and `Row` indices. Schema changes must stay aligned across migrations, validation, import/export, OpenAPI (`docs/openapi.yaml`), and UI.
+- API lives under `/api/`. Every mutating (non-GET) request must send `X-Registry: 3` and either no `Origin` or the exact expected origin; POST `/api/login` is the only unauthenticated route.
+- Handlers use panic/recover with `problem{code, msg}`; `handle()` maps PostgreSQL constraint/serialization errors to 409/400. Writes use `q.begin()` (sets `app.actor`/`app.ip`, which DB audit triggers read via `current_setting`), stay transactional, and record `q.audit()` in the same transaction.
+- `audit_log` is intentionally protected by a trigger against UPDATE/DELETE/TRUNCATE; do not weaken it.
+- Excel import is staged: `/api/preview` (`stage=headers`, then mapping/mode; saved in `previews`) → `/api/apply` → `/api/undo`. Pre-import backups are controlled by `PRE_IMPORT_BACKUP` (default on); undo is rejected after subsequent edits.
