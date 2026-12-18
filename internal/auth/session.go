@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 
 	"github.com/lib/pq"
 
@@ -43,20 +42,6 @@ func HashToken(raw string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
 }
 
-// TokenFromRequest извлекает значение cookie sim3 из запроса и возвращает его
-// SHA-256 хеш (HashToken). Если запрос равен nil или cookie sim3 отсутствует,
-// возвращает пустую строку.
-func TokenFromRequest(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-	c, err := r.Cookie(CookieName)
-	if err != nil {
-		return ""
-	}
-	return HashToken(c.Value)
-}
-
 // LoadActor загружает актора по SHA-256 хешу токена сеанса: обновляет
 // sessions.seen для активного сеанса (условие Live), проверяет, что учётная
 // запись сотрудника включена, и заполняет Login, Role, Dept, Rights и OTP,
@@ -73,28 +58,6 @@ func LoadActor(ctx context.Context, token string) (core.Actor, error) {
 // querySessionRow выполняет запрос через core.DB, адаптируя *sql.Row к rowScanner.
 func querySessionRow(ctx context.Context, query string, args ...any) rowScanner {
 	return core.DB.QueryRowContext(ctx, query, args...)
-}
-
-// LoadActorFromRequest загружает актора по cookie sim3 из HTTP-запроса r.
-// Если r равен nil или cookie отсутствует, возвращает ошибку 401 «Сеанс завершён».
-func LoadActorFromRequest(r *http.Request) (core.Actor, error) {
-	if r == nil {
-		return core.Actor{}, sessionEnded()
-	}
-	return LoadActor(r.Context(), TokenFromRequest(r))
-}
-
-// Auth загружает актора из cookie sim3 запроса q.R в q.Actor, сохраняя прежний
-// q.IP. При отсутствии или истечении сеанса паникует с core.Problem{Code: 401,
-// Msg: "Сеанс завершён"}; ошибки БД нормализуются через core.ToProblem.
-//
-// Deprecated: серверная middleware загружает актора через LoadActor и передаёт
-// его обработчикам в контексте запроса. Функция оставлена для обратной совместимости.
-func Auth(q *core.Req) {
-	actor, err := LoadActorFromRequest(q.R)
-	core.Check(err)
-	actor.IP = q.IP
-	q.Actor = actor
 }
 
 // loadActor выполняет запрос сеанса через queryRow и преобразует результат в core.Actor.
@@ -116,5 +79,5 @@ func loadActor(ctx context.Context, queryRow queryRowFunc, token string) (core.A
 // sessionEnded возвращает ошибку 401 для отсутствующего или истёкшего сеанса
 // с прежним текстом сообщения для клиента.
 func sessionEnded() core.Problem {
-	return core.Problem{Code: http.StatusUnauthorized, Msg: "Сеанс завершён"}
+	return core.Problem{Code: 401, Msg: "Сеанс завершён"}
 }

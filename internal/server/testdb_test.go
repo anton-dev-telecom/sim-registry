@@ -27,6 +27,8 @@ type stubDBConfig struct {
 	queryRows        [][]driver.Value
 	queryRowsByMatch map[string][][]driver.Value
 	execErr          error
+	execRowsByMatch  map[string]int64
+	execErrByMatch   map[string]error
 	beginErr         error
 	mu               sync.Mutex
 	queries          []stubCall
@@ -122,11 +124,22 @@ func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.N
 	return &stubRows{rows: rows}, nil
 }
 
-// ExecContext записывает запрос и возвращает настроенную ошибку или результат с одной затронутой строкой.
+// ExecContext записывает запрос и возвращает настроенную ошибку или результат
+// с заданным для совпадающего запроса (либо равным одному) числом затронутых строк.
 func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	c.cfg.recordExec(query, args)
+	for match, err := range c.cfg.execErrByMatch {
+		if strings.Contains(query, match) {
+			return nil, err
+		}
+	}
 	if c.cfg.execErr != nil {
 		return nil, c.cfg.execErr
+	}
+	for match, n := range c.cfg.execRowsByMatch {
+		if strings.Contains(query, match) {
+			return driver.RowsAffected(n), nil
+		}
 	}
 	return driver.RowsAffected(1), nil
 }

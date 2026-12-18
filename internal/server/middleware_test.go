@@ -234,7 +234,7 @@ func TestPanicRecoveryAndErrorMapping(t *testing.T) {
 			routes := []apiRoute{{
 				method: http.MethodGet,
 				path:   "/api/boom",
-				handler: func(_ *core.Req) {
+				legacy: func(_ *core.Req) {
 					panic(tc.panicValue)
 				},
 			}}

@@ -210,54 +210,68 @@ func TestRequireAuthMiddleware(t *testing.T) {
 	})
 }
 
-// TestAuthCompatibilityWithStubDB проверяет, что auth.LoadActorFromRequest и
-// совместимый auth.Auth(q) используют общий запрос сеанса и корректно работают
-// с тестовой БД-заглушкой.
-func TestAuthCompatibilityWithStubDB(t *testing.T) {
+// TestSessionToken проверяет чтение cookie sim3 из HTTP-запроса и хеширование
+// её значения через auth.HashToken.
+func TestSessionToken(t *testing.T) {
+	cases := []struct {
+		name    string
+		cookies []*http.Cookie
+		nilReq  bool
+		want    string
+	}{
+		{name: "nil request", nilReq: true, want: ""},
+		{name: "no cookies", want: ""},
+		{name: "unrelated cookie", cookies: []*http.Cookie{{Name: "other", Value: "secret"}}, want: ""},
+		{name: "sim3 cookie", cookies: []*http.Cookie{{Name: auth.CookieName, Value: "secret"}}, want: auth.HashToken("secret")},
+		{
+			name:    "sim3 among other cookies",
+			cookies: []*http.Cookie{{Name: "other", Value: "x"}, {Name: auth.CookieName, Value: "raw-token"}},
+			want:    auth.HashToken("raw-token"),
+		},
+		{name: "empty sim3 value keeps legacy hash", cookies: []*http.Cookie{{Name: auth.CookieName, Value: ""}}, want: auth.HashToken("")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var req *http.Request
+			if !tc.nilReq {
+				req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+				for _, c := range tc.cookies {
+					req.AddCookie(c)
+				}
+			}
+			if got := sessionToken(req); got != tc.want {
+				t.Fatalf("sessionToken = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestLoadActorWithStubDB проверяет, что auth.LoadActor использует общий запрос
+// сеанса, продлевает активный сеанс и корректно работает с тестовой БД-заглушкой.
+func TestLoadActorWithStubDB(t *testing.T) {
 	cfg := &stubDBConfig{
-		queryRows: [][]driver.Value{{"legacy", "Оператор", "Отдел", "{create}", true}},
+		queryRows: [][]driver.Value{{"operator", "Оператор", "Отдел", "{create}", true}},
 	}
 	useStubDB(t, cfg)
 	t.Setenv("PASS_MIN", "13")
 
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "raw-token"})
-	actor, err := auth.LoadActorFromRequest(req)
+	actor, err := auth.LoadActor(context.Background(), auth.HashToken("raw-token"))
 	if err != nil {
-		t.Fatalf("LoadActorFromRequest error: %v", err)
+		t.Fatalf("LoadActor error: %v", err)
 	}
-	if actor.Login != "legacy" || actor.Role != "Оператор" || actor.Dept != "Отдел" ||
-		!reflect.DeepEqual(actor.Rights, []string{"create"}) || !actor.OTP || actor.Min != 13 {
+	if actor.Login != "operator" || actor.Role != "Оператор" || actor.Dept != "Отдел" ||
+		!reflect.DeepEqual(actor.Rights, []string{"create"}) || !actor.OTP || actor.Min != 13 || actor.IP != "" {
 		t.Fatalf("actor = %#v", actor)
 	}
 
-	q := &core.Req{R: req, Actor: core.Actor{IP: "192.0.2.44"}}
-	auth.Auth(q)
-	if q.Login != "legacy" || q.IP != "192.0.2.44" || q.Min != 13 {
-		t.Fatalf("legacy Auth actor = %#v", q.Actor)
-	}
-
 	queries := cfg.recordedQueries()
-	if len(queries) != 2 {
-		t.Fatalf("queries count = %d, want 2", len(queries))
+	if len(queries) != 1 {
+		t.Fatalf("queries count = %d, want 1", len(queries))
 	}
-	for _, call := range queries {
-		if !strings.Contains(call.query, "UPDATE sessions SET seen=now()") ||
-			len(call.args) != 1 || call.args[0] != auth.HashToken("raw-token") {
-			t.Fatalf("unexpected session query call: %+v", call)
-		}
+	if !strings.Contains(queries[0].query, "UPDATE sessions SET seen=now()") ||
+		len(queries[0].args) != 1 || queries[0].args[0] != auth.HashToken("raw-token") {
+		t.Fatalf("unexpected session query call: %+v", queries[0])
 	}
-
-	t.Run("missing session panics with 401", func(t *testing.T) {
-		empty := &core.Req{R: httptest.NewRequest(http.MethodGet, "/api/me", nil)}
-		defer func() {
-			p, ok := recover().(core.Problem)
-			if !ok || p.Code != http.StatusUnauthorized || p.Msg != "Сеанс завершён" {
-				t.Fatalf("Auth panic = %#v", p)
-			}
-		}()
-		auth.Auth(empty)
-	})
 }
 
 // TestHandlerAuthIntegration проверяет сквозной поток через Handler: неизвестный

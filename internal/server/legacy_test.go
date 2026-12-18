@@ -94,12 +94,12 @@ func TestAdaptLegacyTransactionRollback(t *testing.T) {
 		routes := []apiRoute{{
 			method: http.MethodPost,
 			path:   "/api/tx",
-			handler: func(q *core.Req) {
+			legacy: func(q *core.Req) {
 				q.Begin()
 				panic(core.Problem{Code: 400, Msg: "сбой"})
 			},
 		}}
-		h := apiMiddleware(adaptLegacy(routes[0].handler))
+		h := apiMiddleware(adaptLegacy(routes[0].legacy))
 		req := httptest.NewRequest(http.MethodPost, "/api/tx", nil)
 		req.Header.Set("X-Registry", "3")
 		rec := httptest.NewRecorder()

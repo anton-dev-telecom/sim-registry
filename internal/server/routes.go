@@ -8,50 +8,62 @@ import (
 	"registry3/internal/backups"
 	"registry3/internal/cards"
 	"registry3/internal/core"
+	"registry3/internal/httpapi"
 	"registry3/internal/imports"
 )
 
-// apiRoute описывает маршрут /api/: HTTP-метод, путь, legacy-обработчик домена
-// и признак обязательной аутентификации сеанса.
+// apiRoute описывает маршрут /api/: HTTP-метод, путь, новый обработчик handler
+// (возвращающий ошибку) либо временный legacy-обработчик legacy, и признак auth —
+// обязательной аутентификации сеанса через requireAuth.
 type apiRoute struct {
 	method  string
 	path    string
-	handler func(*core.Req)
+	handler httpapi.HandlerFunc
+	legacy  func(*core.Req)
 	auth    bool
 }
 
-// apiRoutes возвращает полную таблицу маршрутов /api/. Только POST /api/login
-// не требует сеанса; остальные маршруты оборачиваются в middleware requireAuth.
+// apiRoutes возвращает полную таблицу маршрутов /api/ с реализацией auth-сервиса
+// по умолчанию (auth.Service).
 func apiRoutes() []apiRoute {
+	return apiRoutesWithAuth(nil)
+}
+
+// apiRoutesWithAuth возвращает полную таблицу маршрутов /api/ с сервисом svc для
+// обработчиков auth (при nil используется auth.Service{}). Маршруты auth
+// регистрируют новые обработчики напрямую, остальные домены пока используют
+// временный legacy-адаптер. Только POST /api/login не требует сеанса.
+func apiRoutesWithAuth(svc AuthService) []apiRoute {
+	authHandlers := NewAuthHandlers(svc)
 	return []apiRoute{
-		{method: http.MethodPost, path: "/api/login", handler: auth.Login, auth: false},
-		{method: http.MethodGet, path: "/api/me", handler: func(q *core.Req) { q.Send(q.Actor) }, auth: true},
-		{method: http.MethodPost, path: "/api/logout", handler: auth.Logout, auth: true},
-		{method: http.MethodPost, path: "/api/password", handler: auth.ChangePassword, auth: true},
-		{method: http.MethodPost, path: "/api/otp", handler: auth.OTP, auth: true},
-		{method: http.MethodGet, path: "/api/values", handler: cards.Values, auth: true},
-		{method: http.MethodGet, path: "/api/summary", handler: cards.Summary, auth: true},
-		{method: http.MethodPost, path: "/api/query", handler: func(q *core.Req) { cards.List(q, false) }, auth: true},
-		{method: http.MethodPost, path: "/api/export", handler: func(q *core.Req) { cards.List(q, true) }, auth: true},
-		{method: http.MethodPost, path: "/api/cards", handler: cards.Save, auth: true},
-		{method: http.MethodPut, path: "/api/cards", handler: cards.Save, auth: true},
-		{method: http.MethodPost, path: "/api/bulk", handler: cards.Bulk, auth: true},
-		{method: http.MethodGet, path: "/api/history", handler: cards.History, auth: true},
-		{method: http.MethodGet, path: "/api/catalog", handler: cards.Catalog, auth: true},
-		{method: http.MethodPost, path: "/api/catalog", handler: cards.Catalog, auth: true},
-		{method: http.MethodDelete, path: "/api/catalog", handler: cards.Catalog, auth: true},
-		{method: http.MethodPost, path: "/api/preview", handler: imports.Preview, auth: true},
-		{method: http.MethodPost, path: "/api/apply", handler: imports.Apply, auth: true},
-		{method: http.MethodGet, path: "/api/report", handler: imports.Report, auth: true},
-		{method: http.MethodPost, path: "/api/undo", handler: imports.Undo, auth: true},
-		{method: http.MethodGet, path: "/api/batches", handler: imports.Batches, auth: true},
-		{method: http.MethodGet, path: "/api/audit", handler: cards.AuditList, auth: true},
-		{method: http.MethodGet, path: "/api/admin", handler: func(q *core.Req) { auth.Admin(q, "GET admin") }, auth: true},
-		{method: http.MethodPut, path: "/api/users", handler: func(q *core.Req) { auth.Admin(q, "PUT users") }, auth: true},
-		{method: http.MethodPut, path: "/api/roles", handler: func(q *core.Req) { auth.Admin(q, "PUT roles") }, auth: true},
-		{method: http.MethodDelete, path: "/api/sessions", handler: func(q *core.Req) { auth.Admin(q, "DELETE sessions") }, auth: true},
-		{method: http.MethodGet, path: "/api/system", handler: func(q *core.Req) { backups.System(q, "GET system") }, auth: true},
-		{method: http.MethodPost, path: "/api/backup", handler: func(q *core.Req) { backups.System(q, "POST backup") }, auth: true},
+		{method: http.MethodPost, path: "/api/login", handler: authHandlers.Login, auth: false},
+		{method: http.MethodGet, path: "/api/me", handler: authHandlers.Me, auth: true},
+		{method: http.MethodPost, path: "/api/logout", handler: authHandlers.Logout, auth: true},
+		{method: http.MethodPost, path: "/api/password", handler: authHandlers.ChangePassword, auth: true},
+		{method: http.MethodPost, path: "/api/otp", handler: authHandlers.UpdateOTP, auth: true},
+		{method: http.MethodGet, path: "/api/values", legacy: cards.Values, auth: true},
+		{method: http.MethodGet, path: "/api/summary", legacy: cards.Summary, auth: true},
+		{method: http.MethodPost, path: "/api/query", legacy: func(q *core.Req) { cards.List(q, false) }, auth: true},
+		{method: http.MethodPost, path: "/api/export", legacy: func(q *core.Req) { cards.List(q, true) }, auth: true},
+		{method: http.MethodPost, path: "/api/cards", legacy: cards.Save, auth: true},
+		{method: http.MethodPut, path: "/api/cards", legacy: cards.Save, auth: true},
+		{method: http.MethodPost, path: "/api/bulk", legacy: cards.Bulk, auth: true},
+		{method: http.MethodGet, path: "/api/history", legacy: cards.History, auth: true},
+		{method: http.MethodGet, path: "/api/catalog", legacy: cards.Catalog, auth: true},
+		{method: http.MethodPost, path: "/api/catalog", legacy: cards.Catalog, auth: true},
+		{method: http.MethodDelete, path: "/api/catalog", legacy: cards.Catalog, auth: true},
+		{method: http.MethodPost, path: "/api/preview", legacy: imports.Preview, auth: true},
+		{method: http.MethodPost, path: "/api/apply", legacy: imports.Apply, auth: true},
+		{method: http.MethodGet, path: "/api/report", legacy: imports.Report, auth: true},
+		{method: http.MethodPost, path: "/api/undo", legacy: imports.Undo, auth: true},
+		{method: http.MethodGet, path: "/api/batches", legacy: imports.Batches, auth: true},
+		{method: http.MethodGet, path: "/api/audit", legacy: cards.AuditList, auth: true},
+		{method: http.MethodGet, path: "/api/admin", handler: authHandlers.Admin, auth: true},
+		{method: http.MethodPut, path: "/api/users", handler: authHandlers.SaveUser, auth: true},
+		{method: http.MethodPut, path: "/api/roles", handler: authHandlers.SaveRole, auth: true},
+		{method: http.MethodDelete, path: "/api/sessions", handler: authHandlers.RevokeSession, auth: true},
+		{method: http.MethodGet, path: "/api/system", legacy: func(q *core.Req) { backups.System(q, "GET system") }, auth: true},
+		{method: http.MethodPost, path: "/api/backup", legacy: func(q *core.Req) { backups.System(q, "POST backup") }, auth: true},
 	}
 }
 
@@ -66,7 +78,7 @@ func newMux(assets fs.FS, routes []apiRoute) *http.ServeMux {
 	mux.HandleFunc("GET /metrics", metrics)
 	mux.Handle("GET /openapi.yaml", openAPI(assets))
 	for _, route := range routes {
-		h := adaptLegacy(route.handler)
+		h := routeHandler(route)
 		if route.auth {
 			h = requireAuth(auth.LoadActor)(h)
 		}
@@ -74,6 +86,21 @@ func newMux(assets fs.FS, routes []apiRoute) *http.ServeMux {
 	}
 	registerStatic(mux, assets)
 	return mux
+}
+
+// routeHandler собирает http.Handler маршрута: новый обработчик оборачивается в
+// httpapi.Adapter с маппером core.MapError, иначе используется временный
+// legacy-адаптер adaptLegacy.
+func routeHandler(route apiRoute) http.Handler {
+	if route.handler != nil {
+		return httpapi.Adapter(route.handler, httpapi.WithErrorMapper(core.MapError))
+	}
+	if route.legacy != nil {
+		return adaptLegacy(route.legacy)
+	}
+	return httpapi.Adapter(func(http.ResponseWriter, *http.Request) error {
+		return core.Problem{Code: http.StatusInternalServerError, Msg: core.ErrMsgInternal}
+	})
 }
 
 // registerStatic регистрирует раздачу ui/dist через http.FileServer для корня

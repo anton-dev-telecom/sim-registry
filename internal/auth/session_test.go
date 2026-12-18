@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,7 +12,6 @@ import (
 	"github.com/lib/pq"
 
 	"registry3/internal/core"
-	"registry3/internal/httpapi"
 )
 
 // stubSessionRow — тестовая реализация rowScanner с полями сеанса или ошибкой.
@@ -45,19 +42,18 @@ func (s stubSessionRow) Scan(dest ...any) error {
 }
 
 // assertSessionEnded проверяет, что ошибка является core.Problem со статусом 401
-// и прежним сообщением «Сеанс завершён», корректно маппящимся в HTTP-ответ.
+// и прежним сообщением «Сеанс завершён», реализующим контракт HTTP-статуса.
 func assertSessionEnded(t *testing.T, err error) {
 	t.Helper()
 	var p core.Problem
 	if !errors.As(err, &p) {
 		t.Fatalf("error type = %T (%v), want core.Problem", err, err)
 	}
-	if p.Code != http.StatusUnauthorized || p.Msg != "Сеанс завершён" {
+	if p.Code != 401 || p.Msg != "Сеанс завершён" {
 		t.Fatalf("problem = %#v, want 401 «Сеанс завершён»", p)
 	}
-	status, msg := httpapi.MapError(err)
-	if status != http.StatusUnauthorized || msg != "Сеанс завершён" {
-		t.Fatalf("httpapi.MapError = (%d, %q), want (401, %q)", status, msg, "Сеанс завершён")
+	if p.HTTPStatus() != 401 || p.Error() != "Сеанс завершён" {
+		t.Fatalf("HTTPStatus/Error = (%d, %q), want (401, %q)", p.HTTPStatus(), p.Error(), "Сеанс завершён")
 	}
 }
 
@@ -69,41 +65,6 @@ func TestHashToken(t *testing.T) {
 	}
 	if got := HashToken(""); len(got) != 64 || got == wantABC {
 		t.Fatalf("HashToken(empty) = %q", got)
-	}
-}
-
-// TestTokenFromRequest проверяет чтение cookie sim3 и хеширование её значения.
-func TestTokenFromRequest(t *testing.T) {
-	cases := []struct {
-		name    string
-		cookies []*http.Cookie
-		nilReq  bool
-		want    string
-	}{
-		{name: "nil request", nilReq: true, want: ""},
-		{name: "no cookies", want: ""},
-		{name: "unrelated cookie", cookies: []*http.Cookie{{Name: "other", Value: "secret"}}, want: ""},
-		{name: "sim3 cookie", cookies: []*http.Cookie{{Name: CookieName, Value: "secret"}}, want: HashToken("secret")},
-		{
-			name:    "sim3 among other cookies",
-			cookies: []*http.Cookie{{Name: "other", Value: "x"}, {Name: CookieName, Value: "raw-token"}},
-			want:    HashToken("raw-token"),
-		},
-		{name: "empty sim3 value keeps legacy hash", cookies: []*http.Cookie{{Name: CookieName, Value: ""}}, want: HashToken("")},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var req *http.Request
-			if !tc.nilReq {
-				req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
-				for _, c := range tc.cookies {
-					req.AddCookie(c)
-				}
-			}
-			if got := TokenFromRequest(req); got != tc.want {
-				t.Fatalf("TokenFromRequest = %q, want %q", got, tc.want)
-			}
-		})
 	}
 }
 
@@ -214,19 +175,19 @@ func TestLoadActorDatabaseErrors(t *testing.T) {
 		{
 			name:       "plain db error hidden",
 			cause:      errors.New("secret db password"),
-			wantStatus: http.StatusInternalServerError,
+			wantStatus: 500,
 			wantMsg:    core.ErrMsgInternal,
 		},
 		{
 			name:       "serialization failure conflict",
 			cause:      &pq.Error{Code: "40001", Message: "secret serialization detail"},
-			wantStatus: http.StatusConflict,
+			wantStatus: 409,
 			wantMsg:    core.ErrMsgConflict,
 		},
 		{
 			name:       "postgres internal error hidden",
 			cause:      &pq.Error{Code: "XX000", Message: "secret sql detail"},
-			wantStatus: http.StatusInternalServerError,
+			wantStatus: 500,
 			wantMsg:    core.ErrMsgInternal,
 		},
 	}
@@ -253,14 +214,5 @@ func TestLoadActorDatabaseErrors(t *testing.T) {
 				t.Fatalf("actor = %#v, want zero", actor)
 			}
 		})
-	}
-}
-
-// TestLoadActorFromRequestNil проверяет безопасную обработку nil-запроса.
-func TestLoadActorFromRequestNil(t *testing.T) {
-	actor, err := LoadActorFromRequest(nil)
-	assertSessionEnded(t, err)
-	if !reflect.DeepEqual(actor, core.Actor{}) {
-		t.Fatalf("actor = %#v, want zero", actor)
 	}
 }

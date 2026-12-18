@@ -244,22 +244,41 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 }
 
 // TestAPIRouteTable проверяет полноту и согласованность таблицы маршрутов /api/:
-// все 28 сочетаний метод+путь уникальны, обработчики заданы, публичен только /api/login.
+// все 28 сочетаний метод+путь уникальны, обработчики заданы, публичен только /api/login,
+// все 9 auth-маршрутов используют новые обработчики, а остальные — legacy-адаптер.
 func TestAPIRouteTable(t *testing.T) {
 	routes := apiRoutes()
 	if len(routes) != 28 {
 		t.Fatalf("len(apiRoutes()) = %d, want 28", len(routes))
 	}
+	authRoutes := map[string]bool{
+		"POST /api/login":      true,
+		"GET /api/me":          true,
+		"POST /api/logout":     true,
+		"POST /api/password":   true,
+		"POST /api/otp":        true,
+		"GET /api/admin":       true,
+		"PUT /api/users":       true,
+		"PUT /api/roles":       true,
+		"DELETE /api/sessions": true,
+	}
 	seen := make(map[string]bool, len(routes))
 	publicCount := 0
 	for _, route := range routes {
-		if route.handler == nil {
-			t.Errorf("%s %s: nil handler", route.method, route.path)
+		key := route.method + " " + route.path
+		if route.handler == nil && route.legacy == nil {
+			t.Errorf("%s: nil handler", key)
 		}
 		if !strings.HasPrefix(route.path, "/api/") {
-			t.Errorf("%s %s: path must start with /api/", route.method, route.path)
+			t.Errorf("%s: path must start with /api/", key)
 		}
-		key := route.method + " " + route.path
+		if authRoutes[key] {
+			if route.handler == nil || route.legacy != nil {
+				t.Errorf("%s: auth route must use new handler without legacy adapter", key)
+			}
+		} else if route.legacy == nil || route.handler != nil {
+			t.Errorf("%s: unmigrated route must use only legacy adapter", key)
+		}
 		if seen[key] {
 			t.Errorf("duplicate route %s", key)
 		}
@@ -277,25 +296,52 @@ func TestAPIRouteTable(t *testing.T) {
 }
 
 // TestAPIRouteDispatch проверяет сопоставление каждого зарегистрированного
-// маршрута /api/ его обработчику через тестовую таблицу шпионов.
+// маршрута /api/ его обработчику через тестовую таблицу шпионов для обоих
+// видов обработчиков (новый HandlerFunc и временный legacy-адаптер).
 func TestAPIRouteDispatch(t *testing.T) {
 	useStubDB(t, &stubDBConfig{})
 	routes := apiRoutes()
-	var called []string
-	spies := make([]apiRoute, len(routes))
-	for i, route := range routes {
-		spies[i] = route
-		spies[i].auth = false
-		key := route.method + " " + route.path
-		spies[i].handler = func(q *core.Req) {
-			called = append(called, key)
-			q.Send(core.M{"route": key})
-		}
-	}
-	h := httpapi.Chain(newMux(testAssets(), spies), httpapi.SecurityHeaders)
 
+	t.Run("new handler", func(t *testing.T) {
+		var called []string
+		spies := make([]apiRoute, len(routes))
+		for i, route := range routes {
+			spies[i] = route
+			spies[i].auth = false
+			spies[i].legacy = nil
+			key := route.method + " " + route.path
+			spies[i].handler = func(w http.ResponseWriter, _ *http.Request) error {
+				called = append(called, key)
+				return httpapi.WriteJSON(w, http.StatusOK, map[string]string{"route": key})
+			}
+		}
+		assertRouteDispatch(t, spies, routes, &called)
+	})
+
+	t.Run("legacy adapter", func(t *testing.T) {
+		var called []string
+		spies := make([]apiRoute, len(routes))
+		for i, route := range routes {
+			spies[i] = route
+			spies[i].auth = false
+			spies[i].handler = nil
+			key := route.method + " " + route.path
+			spies[i].legacy = func(q *core.Req) {
+				called = append(called, key)
+				q.Send(core.M{"route": key})
+			}
+		}
+		assertRouteDispatch(t, spies, routes, &called)
+	})
+}
+
+// assertRouteDispatch проверяет, что каждый маршрут из routes вызывает ровно
+// свой обработчик из spies и возвращает статус 200.
+func assertRouteDispatch(t *testing.T, spies, routes []apiRoute, called *[]string) {
+	t.Helper()
+	h := httpapi.Chain(newMux(testAssets(), spies), httpapi.SecurityHeaders)
 	for _, route := range routes {
-		called = nil
+		*called = nil
 		req := httptest.NewRequest(route.method, route.path, nil)
 		req.Header.Set("X-Registry", "3")
 		rec := httptest.NewRecorder()
@@ -304,8 +350,8 @@ func TestAPIRouteDispatch(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200 (body=%q)", key, rec.Code, rec.Body.String())
 		}
-		if len(called) != 1 || called[0] != key {
-			t.Errorf("%s: called = %v, want [%s]", key, called, key)
+		if len(*called) != 1 || (*called)[0] != key {
+			t.Errorf("%s: called = %v, want [%s]", key, *called, key)
 		}
 	}
 }

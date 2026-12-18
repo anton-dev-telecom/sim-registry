@@ -61,7 +61,7 @@ func countRequests(next http.Handler) http.Handler {
 func requireAuth(load ActorLoader) httpapi.Middleware {
 	return func(next http.Handler) http.Handler {
 		return httpapi.Adapter(func(w http.ResponseWriter, r *http.Request) error {
-			actor, err := load(r.Context(), auth.TokenFromRequest(r))
+			actor, err := load(r.Context(), sessionToken(r))
 			if err != nil {
 				return err
 			}
@@ -75,6 +75,20 @@ func requireAuth(load ActorLoader) httpapi.Middleware {
 // contextWithActor сохраняет актора в контексте запроса и возвращает новый контекст.
 func contextWithActor(ctx context.Context, actor core.Actor) context.Context {
 	return context.WithValue(ctx, actorKey{}, actor)
+}
+
+// sessionToken извлекает значение cookie sim3 из запроса r и возвращает его
+// SHA-256 хеш (auth.HashToken). Если запрос равен nil или cookie sim3 отсутствует,
+// возвращает пустую строку.
+func sessionToken(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	c, err := r.Cookie(auth.CookieName)
+	if err != nil {
+		return ""
+	}
+	return auth.HashToken(c.Value)
 }
 
 // actorFromContext извлекает актора, сохранённого middleware requireAuth, из
