@@ -397,10 +397,10 @@ func (s Service) Report(ctx context.Context, actor core.Actor, token string, in 
 
 // Apply подтверждает загрузку POST /api/apply: загружает предпросмотр сеанса
 // (право "import"), требует хотя бы одного изменения (400 «Нет изменений»),
-// при PRE_IMPORT_BACKUP=1 (по умолчанию) создаёт резервную копию
-// backups.MakeBackup(actor.Login, actor.IP), а затем в одной транзакции
-// core.InTx вставляет import_sessions и записывает изменения карточек через
-// cards.Write с действием «Импорт» и batch = ID предпросмотра.
+// при PRE_IMPORT_BACKUP=1 (по умолчанию) создаёт резервную копию через
+// backups.CreateBackup с возвратом ошибки, а затем в одной транзакции core.InTx
+// вставляет import_sessions и записывает изменения карточек через cards.Write
+// с действием «Импорт» и batch = ID предпросмотра.
 func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in ApplyInput) error {
 	p, err := s.loadPlan(ctx, actor, token, in.ID)
 	if err != nil {
@@ -410,7 +410,9 @@ func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in A
 		return core.Problem{Code: 400, Msg: "Нет изменений"}
 	}
 	if config.Env("PRE_IMPORT_BACKUP", "1") == "1" {
-		backups.MakeBackup(actor.Login, actor.IP)
+		if _, err := backups.CreateBackup(ctx, actor.Login, actor.IP); err != nil {
+			return err
+		}
 	}
 	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO import_sessions(id,actor,dept,filename,mode,added,changed,skipped,fixed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", p.ID, actor.Login, actor.Dept, p.File, p.Mode, p.Added, p.Changed, p.Same+len(p.Errors)+len(p.Duplicates), p.Fixed); err != nil {

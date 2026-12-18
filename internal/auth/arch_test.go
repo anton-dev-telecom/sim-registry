@@ -12,7 +12,7 @@ import (
 
 // TestAuthPackageBoundaries проверяет, что пакет auth (включая тесты) не импортирует
 // net/http, HTTP-слой, сервер и другие доменные пакеты, а исходный код не ссылается
-// на legacy-тип core.Req.
+// на удалённый тип core.Req.
 func TestAuthPackageBoundaries(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -52,7 +52,7 @@ func TestAuthPackageBoundaries(t *testing.T) {
 				return true
 			}
 			if ident, ok := sel.X.(*ast.Ident); ok && ident.Name == "core" {
-				t.Errorf("%s references forbidden legacy type core.Req", file)
+				t.Errorf("%s references removed legacy type core.Req", file)
 			}
 			return true
 		})

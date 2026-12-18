@@ -148,7 +148,9 @@ func (Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
 	}
 	actor := core.Actor{Login: login, IP: in.IP}
 	key := in.IP + "|" + login
-	throttle(key, false)
+	if err := throttle(key, false); err != nil {
+		return LoginResult{}, err
+	}
 	select {
 	case hashSlots <- struct{}{}:
 		defer func() { <-hashSlots }()
@@ -205,12 +207,15 @@ func (Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
 	if err != nil {
 		return LoginResult{}, err
 	}
-	throttle(key, true)
+	if err := throttle(key, true); err != nil {
+		return LoginResult{}, err
+	}
 	return LoginResult{Token: token}, nil
 }
 
 // rejectLogin фиксирует в аудите отклонённую попытку входа и возвращает 401.
-// Если запись в аудит завершилась ошибкой БД, возвращается она (как в прежнем q.Audit).
+// Если запись в аудит завершилась ошибкой БД, возвращается нормализованная
+// через core.ToProblem ошибка БД.
 func rejectLogin(ctx context.Context, actor core.Actor) error {
 	if err := core.WriteAudit(ctx, core.DB, actor, "Вход отклонён", ""); err != nil {
 		return core.ToProblem(err)
@@ -232,7 +237,9 @@ func (Service) Logout(ctx context.Context, actor core.Actor, token string) error
 // В транзакции обновляет хеш с проверкой конкурентных изменений, отзывает все
 // прочие сеансы (кроме token) и записывает аудит «Смена пароля».
 func (Service) ChangePassword(ctx context.Context, actor core.Actor, token string, in PasswordInput) error {
-	throttle("pass:"+actor.Login, false)
+	if err := throttle("pass:"+actor.Login, false); err != nil {
+		return err
+	}
 	var hash, otp string
 	if err := core.DB.QueryRowContext(ctx, "SELECT pass,otp FROM staff WHERE login=$1", actor.Login).Scan(&hash, &otp); err != nil {
 		return core.ToProblem(err)
@@ -249,7 +256,10 @@ func (Service) ChangePassword(ctx context.Context, actor core.Actor, token strin
 	if in.Current == in.Password {
 		return core.Problem{Code: 400, Msg: "Выберите другой пароль"}
 	}
-	updated := newPass(in.Password)
+	updated, err := newPass(in.Password)
+	if err != nil {
+		return err
+	}
 	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
 		r, err := tx.ExecContext(ctx, "UPDATE staff SET pass=$1 WHERE login=$2 AND pass=$3 AND otp=$4", updated, actor.Login, hash, otp)
 		if err != nil {
@@ -271,7 +281,9 @@ func (Service) ChangePassword(ctx context.Context, actor core.Actor, token strin
 // В транзакции выполняет оптимистичное обновление staff, отзывает прочие сеансы
 // (кроме token) и записывает аудит «Настройка 2FA».
 func (Service) UpdateOTP(ctx context.Context, actor core.Actor, token string, in OTPInput) error {
-	throttle("otp:"+actor.Login, false)
+	if err := throttle("otp:"+actor.Login, false); err != nil {
+		return err
+	}
 	var hash, otp string
 	var directory bool
 	if err := core.DB.QueryRowContext(ctx, "SELECT pass,otp,directory FROM staff WHERE login=$1", actor.Login).Scan(&hash, &otp, &directory); err != nil {
@@ -430,7 +442,11 @@ func (Service) SaveUser(ctx context.Context, actor core.Actor, in UserInput) err
 		if in.Directory {
 			pass = ""
 		} else if in.Password != "" || pass == "" {
-			pass = newPass(in.Password)
+			hashed, err := newPass(in.Password)
+			if err != nil {
+				return err
+			}
+			pass = hashed
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO staff(login,pass,role,dept,enabled,directory) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(login) DO UPDATE SET pass=$2,role=$3,dept=$4,enabled=$5,directory=$6,otp=CASE WHEN $7 THEN '' ELSE staff.otp END", login, pass, in.Role, in.Dept, in.Enabled, in.Directory, in.Reset); err != nil {
 			return err

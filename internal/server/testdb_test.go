@@ -20,6 +20,17 @@ type stubCall struct {
 	args  []any
 }
 
+// fakeSQLError — тестовая ошибка с кодом SQLSTATE PostgreSQL.
+type fakeSQLError struct {
+	state string
+}
+
+// Error возвращает текст тестовой ошибки БД.
+func (e *fakeSQLError) Error() string { return "sqlstate " + e.state }
+
+// SQLState возвращает пятисимвольный код SQLSTATE.
+func (e *fakeSQLError) SQLState() string { return e.state }
+
 // stubDBConfig настраивает ответы и счётчики тестового драйвера database/sql.
 type stubDBConfig struct {
 	pingErr          error

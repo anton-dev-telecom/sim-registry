@@ -205,28 +205,30 @@ func TestLimitBody413(t *testing.T) {
 	})
 }
 
-// TestPanicRecoveryAndErrorMapping проверяет восстановление после паник и
-// маппинг core.Problem, *pq.Error и неизвестных ошибок в text/plain ответы без
-// утечки внутренних деталей.
+// TestPanicRecoveryAndErrorMapping проверяет маппинг возвращённых ошибок
+// (core.Problem, *pq.Error и неизвестных) и восстановление после неожиданной
+// паники в text/plain ответы без утечки внутренних деталей.
 func TestPanicRecoveryAndErrorMapping(t *testing.T) {
 	silenceLogs(t)
 	cases := []struct {
 		name       string
+		err        error
 		panicValue any
+		shouldPan  bool
 		wantStatus int
 		wantBody   string
 	}{
-		{"problem 400", core.Problem{Code: 400, Msg: "Неверные данные"}, 400, "Неверные данные\n"},
-		{"problem 403", core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}, 403, "Нет доступа к этой операции\n"},
-		{"pq unique violation", &pq.Error{Code: "23505", Message: "duplicate key"}, 409, core.ErrMsgConflict + "\n"},
-		{"pq serialization failure", &pq.Error{Code: "40001"}, 409, core.ErrMsgConflict + "\n"},
-		{"pq deadlock", &pq.Error{Code: "40P01"}, 409, core.ErrMsgConflict + "\n"},
-		{"pq foreign key violation", &pq.Error{Code: "23503"}, 400, core.ErrMsgBadRequest + "\n"},
-		{"pq check violation", &pq.Error{Code: "23514"}, 400, core.ErrMsgBadRequest + "\n"},
-		{"pq invalid text", &pq.Error{Code: "22P02"}, 400, core.ErrMsgBadRequest + "\n"},
-		{"pq internal error hidden", &pq.Error{Code: "XX000", Message: "secret sql detail"}, 500, core.ErrMsgInternal + "\n"},
-		{"plain error hidden", errors.New("secret internal error"), 500, core.ErrMsgInternal + "\n"},
-		{"string panic hidden", "secret string panic", 500, core.ErrMsgInternal + "\n"},
+		{name: "problem 400", err: core.Problem{Code: 400, Msg: "Неверные данные"}, wantStatus: 400, wantBody: "Неверные данные\n"},
+		{name: "problem 403", err: core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}, wantStatus: 403, wantBody: "Нет доступа к этой операции\n"},
+		{name: "pq unique violation", err: &pq.Error{Code: "23505", Message: "duplicate key"}, wantStatus: 409, wantBody: core.ErrMsgConflict + "\n"},
+		{name: "pq serialization failure", err: &pq.Error{Code: "40001"}, wantStatus: 409, wantBody: core.ErrMsgConflict + "\n"},
+		{name: "pq deadlock", err: &pq.Error{Code: "40P01"}, wantStatus: 409, wantBody: core.ErrMsgConflict + "\n"},
+		{name: "pq foreign key violation", err: &pq.Error{Code: "23503"}, wantStatus: 400, wantBody: core.ErrMsgBadRequest + "\n"},
+		{name: "pq check violation", err: &pq.Error{Code: "23514"}, wantStatus: 400, wantBody: core.ErrMsgBadRequest + "\n"},
+		{name: "pq invalid text", err: &pq.Error{Code: "22P02"}, wantStatus: 400, wantBody: core.ErrMsgBadRequest + "\n"},
+		{name: "pq internal error hidden", err: &pq.Error{Code: "XX000", Message: "secret sql detail"}, wantStatus: 500, wantBody: core.ErrMsgInternal + "\n"},
+		{name: "plain error hidden", err: errors.New("secret internal error"), wantStatus: 500, wantBody: core.ErrMsgInternal + "\n"},
+		{name: "string panic hidden", panicValue: "secret string panic", shouldPan: true, wantStatus: 500, wantBody: core.ErrMsgInternal + "\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -234,8 +236,11 @@ func TestPanicRecoveryAndErrorMapping(t *testing.T) {
 			routes := []apiRoute{{
 				method: http.MethodGet,
 				path:   "/api/boom",
-				legacy: func(_ *core.Req) {
-					panic(tc.panicValue)
+				handler: func(http.ResponseWriter, *http.Request) error {
+					if tc.shouldPan {
+						panic(tc.panicValue)
+					}
+					return tc.err
 				},
 			}}
 			h := httpapi.Chain(newMux(testAssets(), routes),

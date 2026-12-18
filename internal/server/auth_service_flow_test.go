@@ -331,6 +331,25 @@ func TestAuthServiceAccountFlows(t *testing.T) {
 		}
 	})
 
+	t.Run("short new password returns 400 and rolls back", func(t *testing.T) {
+		t.Setenv("PASS_MIN", "12")
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()":       sessionRow,
+				"FROM staff WHERE login=$1 FOR UPDATE": {{"Инженер /  / true", "a2$x$y"}},
+			},
+		}
+		useStubDB(t, cfg)
+		req := newAuthTestRequest(http.MethodPut, "/api/users", `{"login":"ivanov","password":"short","role":"Инженер","existing":true}`, "tok")
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, req)
+
+		assertPlainError(t, rec, http.StatusBadRequest, "Пароль от 12 символов до 256 байт\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d, want 0 and 1", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+	})
+
 	t.Run("duplicate role insert maps to 409", func(t *testing.T) {
 		cfg := &stubDBConfig{
 			queryRowsByMatch: map[string][][]driver.Value{

@@ -71,14 +71,9 @@ func TestRequireAuthMiddleware(t *testing.T) {
 		}
 		var ctxActor core.Actor
 		var ctxOK bool
-		var reqActor core.Actor
-		next := adaptLegacy(func(q *core.Req) {
-			reqActor = q.Actor
-			q.Send(core.M{"ok": true})
-		})
 		h := withClientIP(requireAuth(loader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctxActor, ctxOK = actorFromContext(r.Context())
-			next.ServeHTTP(w, r)
+			_ = httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		})))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
@@ -105,9 +100,6 @@ func TestRequireAuthMiddleware(t *testing.T) {
 		}
 		if !ctxOK || !reflect.DeepEqual(ctxActor, want) {
 			t.Fatalf("context actor = (%#v, %t), want %#v", ctxActor, ctxOK, want)
-		}
-		if !reflect.DeepEqual(reqActor, want) {
-			t.Fatalf("legacy req actor = %#v, want %#v", reqActor, want)
 		}
 	})
 

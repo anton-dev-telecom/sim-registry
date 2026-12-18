@@ -289,8 +289,8 @@ func (h *AuthHandlers) RevokeSession(w http.ResponseWriter, r *http.Request) err
 }
 
 // requestActor извлекает актора, сохранённого middleware requireAuth в контексте,
-// и проставляет клиентский IP (как временный legacy-адаптер для q.Actor).
-// При отсутствии актора возвращает ошибку 401 «Сеанс завершён».
+// и проставляет клиентский IP из контекста запроса. При отсутствии актора
+// возвращает ошибку 401 «Сеанс завершён».
 func requestActor(r *http.Request) (core.Actor, error) {
 	actor, ok := actorFromContext(r.Context())
 	if !ok {

@@ -297,8 +297,8 @@ func TestInTxRollbackOnDomainErrors(t *testing.T) {
 	}
 }
 
-// TestInTxRollbackOnPanic проверяет откат при панике (строка, legacy Fail,
-// Require, Check с pq.Error) и проброс исходного значения паники дальше.
+// TestInTxRollbackOnPanic проверяет откат при неожиданной панике (строка,
+// Fail, Require, Check с pq.Error) и проброс исходного значения паники дальше.
 func TestInTxRollbackOnPanic(t *testing.T) {
 	pqErr := &pq.Error{Code: pqerror.UniqueViolation, Message: "duplicate"}
 	cases := []struct {
@@ -306,9 +306,9 @@ func TestInTxRollbackOnPanic(t *testing.T) {
 		fn   func(*TxSession) error
 	}{
 		{"string panic", func(s *TxSession) error { panic("unexpected state") }},
-		{"legacy Fail", func(s *TxSession) error { Fail("Неверные данные"); return nil }},
-		{"legacy Require", func(s *TxSession) error { Require(false); return nil }},
-		{"legacy Check pq", func(s *TxSession) error { Check(pqErr); return nil }},
+		{"Fail", func(s *TxSession) error { Fail("Неверные данные"); return nil }},
+		{"Require", func(s *TxSession) error { Require(false); return nil }},
+		{"Check pq", func(s *TxSession) error { Check(pqErr); return nil }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -329,7 +329,7 @@ func TestInTxRollbackOnPanic(t *testing.T) {
 				if recovered != "unexpected state" {
 					t.Fatalf("recover = %v", recovered)
 				}
-			case "legacy Check pq":
+			case "Check pq":
 				if recovered != pqErr {
 					t.Fatalf("recover = %v, want исходный *pq.Error", recovered)
 				}
@@ -502,16 +502,6 @@ func (t *stubTx) Commit() error { t.conn.commits++; return nil }
 
 // Rollback откатывает тестовую транзакцию.
 func (t *stubTx) Rollback() error { t.conn.rollbacks++; return nil }
-
-// TestNewTxSession проверяет создание TxSession поверх уже начатой транзакции.
-func TestNewTxSession(t *testing.T) {
-	tx := &fakeTx{}
-	actor := testActor()
-	session := NewTxSession(tx, actor)
-	if session.Raw() != tx || !reflect.DeepEqual(session.Actor(), actor) {
-		t.Fatalf("NewTxSession = raw %v actor %#v, want %v %#v", session.Raw(), session.Actor(), tx, actor)
-	}
-}
 
 // TestInTxWithDatabaseSQL проверяет работу InTx с реальным *sql.DB и *sql.Tx
 // поверх встроенного тестового драйвера (без PostgreSQL).

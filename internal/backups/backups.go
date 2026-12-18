@@ -59,7 +59,7 @@ func RequireBackupRight(actor core.Actor) error {
 	return auth.RequireGlobal(actor, "backup")
 }
 
-// createBackup создаёт резервную копию pg_dump в формате custom в backupDir под
+// CreateBackup создаёт резервную копию pg_dump в формате custom в backupDir под
 // неблокирующей процессной блокировкой. Пишет во временный .tmp-файл с
 // таймаутом 4 минуты (исключая данные sessions и previews), атомарно
 // переименовывает его в SIM-<timestamp>-<random>.dump и записывает событие в
@@ -68,8 +68,9 @@ func RequireBackupRight(actor core.Actor) error {
 // Возвращает имя файла либо ошибку: 400 «Уже создаётся копия. Повторите позже»
 // при занятой блокировке, 400 с сообщением о pg_dump при сбое команды и
 // нормализованную через core.ToProblem ошибку ФС/БД (500 без деталей) в
-// остальных случаях.
-func createBackup(ctx context.Context, actor, ip string) (string, error) {
+// остальных случаях. Используется HTTP-путём (Service.Backup, imports.Apply)
+// и паникующей обёрткой MakeBackup для CLI/планировщика.
+func CreateBackup(ctx context.Context, actor, ip string) (string, error) {
 	if !backupLock.TryLock() {
 		return "", core.Problem{Code: 400, Msg: "Уже создаётся копия. Повторите позже"}
 	}
@@ -100,12 +101,13 @@ func createBackup(ctx context.Context, actor, ip string) (string, error) {
 	return name, nil
 }
 
-// MakeBackup создаёт резервную копию через createBackup и возвращает имя
-// файла. Это совместимая паникующая обёртка для CLI, планировщика и
-// imports.Apply: при ошибке паникует значением error (core.Problem для
+// MakeBackup создаёт резервную копию через CreateBackup и возвращает имя
+// файла. Это совместимая паникующая обёртка только для CLI и планировщика
+// (backups.Schedule); HTTP-путь вызывает CreateBackup/Service.Backup и
+// возвращает ошибку явно. При ошибке паникует значением error (core.Problem для
 // блокировки и сбоя pg_dump, нормализованная ошибка для ФС/БД).
 func MakeBackup(actor, ip string) string {
-	name, err := createBackup(context.Background(), actor, ip)
+	name, err := CreateBackup(context.Background(), actor, ip)
 	if err != nil {
 		panic(err)
 	}
@@ -119,7 +121,7 @@ func (Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, erro
 	if err := RequireBackupRight(actor); err != nil {
 		return BackupResult{}, err
 	}
-	name, err := createBackup(ctx, actor.Login, actor.IP)
+	name, err := CreateBackup(ctx, actor.Login, actor.IP)
 	if err != nil {
 		return BackupResult{}, err
 	}

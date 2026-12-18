@@ -30,19 +30,21 @@ func password(s, salt string) string {
 	return "a2$" + salt + "$" + base64.RawStdEncoding.EncodeToString(argon2.IDKey([]byte(s), []byte(salt), 3, 64*1024, 2, 32))
 }
 
-// newPass validates password policy (at least PASS_MIN runes, default 12, and
-// at most 256 bytes), panicking with a 400 Problem on violation, and returns
-// a freshly salted Argon2id hash.
-func newPass(s string) string {
-	if len([]rune(s)) < config.Num("PASS_MIN", 12) || len(s) > 256 {
-		core.Fail(fmt.Sprintf("Пароль от %d символов до 256 байт", config.Num("PASS_MIN", 12)))
+// newPass проверяет политику пароля (не короче PASS_MIN рун, по умолчанию 12,
+// и не длиннее 256 байт), возвращая core.Problem{Code: 400} при нарушении, и
+// создаёт новый хеш Argon2id с индивидуальной солью.
+func newPass(s string) (string, error) {
+	minLen := config.Num("PASS_MIN", 12)
+	if len([]rune(s)) < minLen || len(s) > 256 {
+		return "", core.Problem{Code: 400, Msg: fmt.Sprintf("Пароль от %d символов до 256 байт", minLen)}
 	}
-	return password(s, rand.Text())
+	return password(s, rand.Text()), nil
 }
 
-// Bootstrap creates the initial "admin" account with role "Администратор" when
-// the staff table is empty. It requires INIT_PASSWORD (panics with 400 if
-// empty), logs a reminder to unset it, and does nothing when staff exist.
+// Bootstrap создаёт начальную учётную запись «admin» с ролью «Администратор»,
+// если таблица staff пуста. Требует INIT_PASSWORD (паникует через core.Fail при
+// пустом значении), пишет напоминание удалить его из настроек и ничего не делает,
+// когда сотрудники уже есть. Используется только CLI init и startup AUTO_MIGRATE.
 func Bootstrap() {
 	var exists bool
 	core.Check(core.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM staff)").Scan(&exists))
@@ -53,7 +55,9 @@ func Bootstrap() {
 	if p == "" {
 		core.Fail("Задайте INIT_PASSWORD для первого запуска")
 	}
-	_, e := core.DB.Exec("INSERT INTO staff(login,pass,role) VALUES('admin',$1,'Администратор')", newPass(p))
+	hash, e := newPass(p)
+	core.Check(e)
+	_, e = core.DB.Exec("INSERT INTO staff(login,pass,role) VALUES('admin',$1,'Администратор')", hash)
 	core.Check(e)
 	log.Print("Создан admin. Удалите INIT_PASSWORD из настроек.")
 }
@@ -124,15 +128,16 @@ var attempts = map[string]attempt{}
 var limiter sync.Mutex
 var hashSlots = make(chan struct{}, 4)
 
-// throttle records a failed attempt for key k or clears its counter when ok
-// is true. Failed attempts expire after 10 minutes; exceeding LOGIN_LIMIT
-// (default 8) panics with a 429 Problem. Safe for concurrent use.
-func throttle(k string, ok bool) {
+// throttle записывает неудачную попытку для ключа k или сбрасывает счётчик при
+// ok == true. Неудачные попытки истекают через 10 минут; при превышении
+// LOGIN_LIMIT (по умолчанию 8) возвращает core.Problem{Code: 429} без изменения
+// счётчика. Безопасна для параллельного вызова.
+func throttle(k string, ok bool) error {
 	limiter.Lock()
 	defer limiter.Unlock()
 	if ok {
 		delete(attempts, k)
-		return
+		return nil
 	}
 	now := time.Now()
 	for s, a := range attempts {
@@ -142,11 +147,12 @@ func throttle(k string, ok bool) {
 	}
 	a := attempts[k]
 	if a.n >= config.Num("LOGIN_LIMIT", 8) {
-		panic(core.Problem{Code: 429, Msg: "Слишком много попыток. Повторите через 10 минут."})
+		return core.Problem{Code: 429, Msg: "Слишком много попыток. Повторите через 10 минут."}
 	}
 	if a.n == 0 {
 		a.until = now.Add(10 * time.Minute)
 	}
 	a.n++
 	attempts[k] = a
+	return nil
 }

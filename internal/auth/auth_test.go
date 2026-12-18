@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
-
-	"registry3/internal/core"
 )
 
 // TestPasswordAndVerify covers Argon2id password hashing and verification,
@@ -43,20 +41,22 @@ func TestBcryptVerify(t *testing.T) {
 	}
 }
 
-// TestNewPass verifies password hashing and the 400 panic for short passwords.
+// TestNewPass проверяет хеширование пароля и возврат 400 Problem для короткого
+// пароля без паники.
 func TestNewPass(t *testing.T) {
 	t.Setenv("PASS_MIN", "4")
-	hash := newPass("longenough")
+	hash, err := newPass("longenough")
+	if err != nil {
+		t.Fatalf("newPass(longenough) error = %v", err)
+	}
 	if !verify("longenough", hash) {
 		t.Fatal("newPass hash does not verify")
 	}
-	defer func() {
-		p, ok := recover().(core.Problem)
-		if !ok || p.Code != 400 {
-			t.Fatalf("short password panic = %#v", p)
-		}
-	}()
-	newPass("abc")
+	if _, err := newPass("abc"); err == nil {
+		t.Fatal("short password accepted")
+	} else {
+		assertProblem(t, err, 400, "Пароль от 4 символов до 256 байт")
+	}
 }
 
 // currentCode computes the TOTP code for secret at the current 30-second step.
@@ -91,7 +91,8 @@ func TestOTPStep(t *testing.T) {
 	}
 }
 
-// TestThrottle checks LOGIN_LIMIT enforcement (429) and counter reset on success.
+// TestThrottle проверяет ограничение LOGIN_LIMIT (429), возврат ошибки вместо
+// паники и сброс счётчика после успешной попытки.
 func TestThrottle(t *testing.T) {
 	t.Setenv("LOGIN_LIMIT", "2")
 	limiter.Lock()
@@ -103,19 +104,22 @@ func TestThrottle(t *testing.T) {
 		limiter.Unlock()
 	})
 
-	throttle("key", false)
-	throttle("key", false)
-	var p core.Problem
-	func() {
-		defer func() { p, _ = recover().(core.Problem) }()
-		throttle("key", false)
-	}()
-	if p.Code != 429 {
-		t.Fatalf("throttle panic = %#v, want 429", p)
+	if err := throttle("key", false); err != nil {
+		t.Fatalf("first throttle error = %v", err)
 	}
-	throttle("key", true)
-	throttle("key", false)
-	throttle("key", false)
+	if err := throttle("key", false); err != nil {
+		t.Fatalf("second throttle error = %v", err)
+	}
+	assertProblem(t, throttle("key", false), 429, "Слишком много попыток. Повторите через 10 минут.")
+	if err := throttle("key", true); err != nil {
+		t.Fatalf("reset throttle error = %v", err)
+	}
+	if err := throttle("key", false); err != nil {
+		t.Fatalf("throttle after reset error = %v", err)
+	}
+	if err := throttle("key", false); err != nil {
+		t.Fatalf("second throttle after reset error = %v", err)
+	}
 }
 
 // TestDirectoryBindValidation checks rejection of non-LDAPS URLs, invalid

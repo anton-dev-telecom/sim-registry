@@ -9,14 +9,13 @@ import (
 	"registry3/internal/httpapi"
 )
 
-// apiRoute описывает маршрут /api/: HTTP-метод, путь, новый обработчик handler
-// (возвращающий ошибку) либо временный legacy-обработчик legacy, и признак auth —
-// обязательной аутентификации сеанса через requireAuth.
+// apiRoute описывает маршрут /api/: HTTP-метод, путь, обработчик handler
+// (возвращающий ошибку) и признак auth — обязательной аутентификации сеанса
+// через requireAuth.
 type apiRoute struct {
 	method  string
 	path    string
 	handler httpapi.HandlerFunc
-	legacy  func(*core.Req)
 	auth    bool
 }
 
@@ -36,8 +35,8 @@ func apiRoutesWithAuth(svc AuthService) []apiRoute {
 // apiRoutesWithServices возвращает полную таблицу маршрутов /api/ с сервисами
 // authSvc, cardsSvc, importsSvc и backupsSvc для соответствующих обработчиков
 // (при nil используются auth.Service{}, cards.Service{}, imports.Service{} и
-// backups.Service{}). Все доменные маршруты регистрируют новые обработчики
-// напрямую; только POST /api/login не требует сеанса.
+// backups.Service{}). Все маршруты зарегистрированы напрямую; только
+// POST /api/login не требует сеанса.
 func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService, backupsSvc BackupsService) []apiRoute {
 	authHandlers := NewAuthHandlers(authSvc)
 	cardsHandlers := NewCardsHandlers(cardsSvc)
@@ -96,19 +95,16 @@ func newMux(assets fs.FS, routes []apiRoute) *http.ServeMux {
 	return mux
 }
 
-// routeHandler собирает http.Handler маршрута: новый обработчик оборачивается в
-// httpapi.Adapter с маппером core.MapError, иначе используется временный
-// legacy-адаптер adaptLegacy.
+// routeHandler собирает http.Handler маршрута: обработчик оборачивается в
+// httpapi.Adapter с маппером core.MapError. При отсутствии обработчика
+// возвращается безопасная ошибка 500.
 func routeHandler(route apiRoute) http.Handler {
-	if route.handler != nil {
-		return httpapi.Adapter(route.handler, httpapi.WithErrorMapper(core.MapError))
+	if route.handler == nil {
+		return httpapi.Adapter(func(http.ResponseWriter, *http.Request) error {
+			return core.Problem{Code: http.StatusInternalServerError, Msg: core.ErrMsgInternal}
+		})
 	}
-	if route.legacy != nil {
-		return adaptLegacy(route.legacy)
-	}
-	return httpapi.Adapter(func(http.ResponseWriter, *http.Request) error {
-		return core.Problem{Code: http.StatusInternalServerError, Msg: core.ErrMsgInternal}
-	})
+	return httpapi.Adapter(route.handler, httpapi.WithErrorMapper(core.MapError))
 }
 
 // registerStatic регистрирует раздачу ui/dist через http.FileServer для корня

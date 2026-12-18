@@ -2,6 +2,7 @@ package cards
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -148,7 +149,11 @@ func Write(ctx context.Context, tx *core.TxSession, list []Card, action, batch s
 	if err := Action(ctx, tx, action, batch); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "CREATE TEMP TABLE pending ON COMMIT DROP AS SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(\"ID\" bigint,\"Version\" bigint,\"V\" text[])", core.JSONStr(list)); err != nil {
+	payload, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "CREATE TEMP TABLE pending ON COMMIT DROP AS SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(\"ID\" bigint,\"Version\" bigint,\"V\" text[])", string(payload)); err != nil {
 		return err
 	}
 	for _, i := range []int{4, 5, 6, 11, 12, 2} {

@@ -3,8 +3,6 @@ package core
 import (
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -35,11 +33,11 @@ func TestProblemErrorContract(t *testing.T) {
 	var _ httpapi.StatusError = Problem{}
 	var _ httpapi.StatusError = (*Problem)(nil)
 
-	p := Problem{Code: http.StatusConflict, Msg: "Конфликт версий"}
+	p := Problem{Code: 409, Msg: "Конфликт версий"}
 	if got := p.Error(); got != "Конфликт версий" {
 		t.Fatalf("Error() = %q", got)
 	}
-	if got := p.HTTPStatus(); got != http.StatusConflict {
+	if got := p.HTTPStatus(); got != 409 {
 		t.Fatalf("HTTPStatus() = %d", got)
 	}
 	if got := fmt.Sprint(&p); got != "Конфликт версий" {
@@ -278,56 +276,12 @@ func TestPostgreSQLErrorMapping(t *testing.T) {
 	}
 }
 
-// TestMapErrorUnrecognized проверяет, что MapError не перехватывает nil,
-// неизвестные ошибки и *http.MaxBytesError (оставляя их httpapi).
+// TestMapErrorUnrecognized проверяет, что MapError не перехватывает nil и
+// неизвестные ошибки, оставляя их транспортному слою.
 func TestMapErrorUnrecognized(t *testing.T) {
-	for _, err := range []error{nil, errors.New("boom"), &http.MaxBytesError{Limit: 10}} {
+	for _, err := range []error{nil, errors.New("boom")} {
 		if status, msg, ok := MapError(err); ok || status != 0 || msg != "" {
 			t.Fatalf("MapError(%v) = (%d, %q, %t), want (0, \"\", false)", err, status, msg, ok)
-		}
-	}
-
-	rec := httptest.NewRecorder()
-	httpapi.WriteError(rec, &http.MaxBytesError{Limit: 10}, MapError)
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("MaxBytesError через WriteError = %d, want 413", rec.Code)
-	}
-}
-
-// TestHTTPAPIAdapterWithCoreErrors проверяет совместную работу core.Problem,
-// core.MapError и httpapi.Adapter, а также совпадение текста ошибки 500.
-func TestHTTPAPIAdapterWithCoreErrors(t *testing.T) {
-	if ErrMsgInternal != httpapi.DefaultInternalMessage {
-		t.Fatalf("ErrMsgInternal = %q, httpapi.DefaultInternalMessage = %q", ErrMsgInternal, httpapi.DefaultInternalMessage)
-	}
-
-	h := httpapi.Adapter(func(w http.ResponseWriter, r *http.Request) error {
-		switch r.URL.Path {
-		case "/conflict":
-			return FromError(fmt.Errorf("insert: %w", &pq.Error{Code: pqerror.UniqueViolation, Message: "secret"}))
-		case "/bad":
-			return Problem{Code: 400, Msg: "Выберите от 1 до 500 строк"}
-		default:
-			return FromError(errors.New("secret connection string"))
-		}
-	}, httpapi.WithErrorMapper(MapError))
-
-	for _, tc := range []struct {
-		path       string
-		wantStatus int
-		wantBody   string
-	}{
-		{"/conflict", 409, ErrMsgConflict + "\n"},
-		{"/bad", 400, "Выберите от 1 до 500 строк\n"},
-		{"/internal", 500, ErrMsgInternal + "\n"},
-	} {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, tc.path, nil))
-		if rec.Code != tc.wantStatus || rec.Body.String() != tc.wantBody {
-			t.Fatalf("%s: status=%d body=%q, want (%d, %q)", tc.path, rec.Code, rec.Body.String(), tc.wantStatus, tc.wantBody)
-		}
-		if strings.Contains(rec.Body.String(), "secret") {
-			t.Fatalf("%s: утечка деталей в ответ: %q", tc.path, rec.Body.String())
 		}
 	}
 }

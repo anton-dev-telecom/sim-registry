@@ -66,13 +66,13 @@ func TestMakeBackupAlreadyRunning(t *testing.T) {
 	}
 }
 
-// TestBackupLockedReturnsError проверяет, что createBackup и Service.Backup
+// TestBackupLockedReturnsError проверяет, что CreateBackup и Service.Backup
 // возвращают 400 Problem о занятой блокировке без обращения к БД.
 func TestBackupLockedReturnsError(t *testing.T) {
 	backupLock.Lock()
 	defer backupLock.Unlock()
 
-	_, err := createBackup(context.Background(), "tester", "127.0.0.1")
+	_, err := CreateBackup(context.Background(), "tester", "127.0.0.1")
 	requireBackupProblem(t, err, 400, "Уже создаётся копия. Повторите позже")
 
 	global := core.Actor{Login: "admin", Rights: []string{"backup"}}

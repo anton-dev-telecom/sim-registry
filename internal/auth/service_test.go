@@ -54,6 +54,37 @@ func TestCanAndRequireGlobal(t *testing.T) {
 	}
 }
 
+// TestServiceThrottleReturnsProblem проверяет, что превышение LOGIN_LIMIT в
+// Login, ChangePassword и UpdateOTP возвращает 429 Problem до обращения к БД.
+func TestServiceThrottleReturnsProblem(t *testing.T) {
+	t.Setenv("LOGIN_LIMIT", "1")
+	limiter.Lock()
+	attempts = map[string]attempt{}
+	limiter.Unlock()
+	t.Cleanup(func() {
+		limiter.Lock()
+		attempts = map[string]attempt{}
+		limiter.Unlock()
+	})
+	prevDB := core.DB
+	core.DB = nil
+	t.Cleanup(func() { core.DB = prevDB })
+
+	actor := core.Actor{Login: "operator", IP: "127.0.0.1"}
+	for _, key := range []string{actor.IP + "|" + actor.Login, "pass:" + actor.Login, "otp:" + actor.Login} {
+		if err := throttle(key, false); err != nil {
+			t.Fatalf("prefill throttle(%q) = %v", key, err)
+		}
+	}
+
+	svc := Service{}
+	ctx := context.Background()
+	_, err := svc.Login(ctx, LoginInput{Login: actor.Login, Password: "secret", IP: actor.IP})
+	assertProblem(t, err, 429, "Слишком много попыток. Повторите через 10 минут.")
+	assertProblem(t, svc.ChangePassword(ctx, actor, "token", PasswordInput{}), 429, "Слишком много попыток. Повторите через 10 минут.")
+	assertProblem(t, svc.UpdateOTP(ctx, actor, "token", OTPInput{}), 429, "Слишком много попыток. Повторите через 10 минут.")
+}
+
 // TestLoginInputValidation проверяет отклонение слишком длинных логина и пароля
 // до обращения к БД и счётчику попыток.
 func TestLoginInputValidation(t *testing.T) {

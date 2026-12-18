@@ -246,7 +246,7 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 // TestAPIRouteTable проверяет полноту и согласованность таблицы маршрутов /api/:
 // все 28 сочетаний метод+путь уникальны, обработчики заданы, публичен только /api/login,
 // все 28 маршрутов (9 auth, 7 read cards, 5 write cards/catalog, 5 imports и
-// 2 backups/system) используют новые обработчики без legacy-адаптера.
+// 2 backups/system) используют HTTP-обработчики напрямую.
 func TestAPIRouteTable(t *testing.T) {
 	routes := apiRoutes()
 	if len(routes) != 28 {
@@ -289,8 +289,8 @@ func TestAPIRouteTable(t *testing.T) {
 		if !migratedRoutes[key] {
 			t.Errorf("%s: unexpected route", key)
 		}
-		if route.handler == nil || route.legacy != nil {
-			t.Errorf("%s: route must use new handler without legacy adapter", key)
+		if route.handler == nil {
+			t.Errorf("%s: route must define an HTTP handler", key)
 		}
 		if !strings.HasPrefix(route.path, "/api/") {
 			t.Errorf("%s: path must start with /api/", key)
@@ -315,8 +315,7 @@ func TestAPIRouteTable(t *testing.T) {
 }
 
 // TestAPIRouteDispatch проверяет сопоставление каждого зарегистрированного
-// маршрута /api/ его новому обработчику через тестовую таблицу шпионов и
-// отсутствие legacy-обработчиков во всех 28 маршрутах.
+// маршрута /api/ его HTTP-обработчику через тестовую таблицу шпионов.
 func TestAPIRouteDispatch(t *testing.T) {
 	useStubDB(t, &stubDBConfig{})
 	routes := apiRoutes()
@@ -324,8 +323,8 @@ func TestAPIRouteDispatch(t *testing.T) {
 	var called []string
 	spies := make([]apiRoute, len(routes))
 	for i, route := range routes {
-		if route.handler == nil || route.legacy != nil {
-			t.Fatalf("%s %s: route must use new handler without legacy adapter", route.method, route.path)
+		if route.handler == nil {
+			t.Fatalf("%s %s: route must define an HTTP handler", route.method, route.path)
 		}
 		spies[i] = route
 		spies[i].auth = false
