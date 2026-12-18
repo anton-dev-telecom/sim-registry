@@ -6,8 +6,6 @@ import (
 	"strconv"
 
 	"github.com/xuri/excelize/v2"
-
-	"registry3/internal/core"
 )
 
 // ExcelContentType — MIME-тип книги XLSX для HTTP-ответов экспорта и отчётов.
@@ -66,13 +64,4 @@ func WriteExcel(w io.Writer, list []Card, issues []Issue) error {
 		return err
 	}
 	return f.Write(w)
-}
-
-// Excel записывает книгу XLSX в HTTP-ответ q.W как вложение <name>.xlsx.
-// Временная legacy-обёртка над WriteExcel для imports.Report (до шага 8);
-// паникует через core.Check при ошибке формирования или записи книги.
-func Excel(q *core.Req, name string, list []Card, issues []Issue) {
-	q.W.Header().Set("Content-Type", ExcelContentType)
-	q.W.Header().Set("Content-Disposition", "attachment; filename="+name+".xlsx")
-	core.Check(WriteExcel(q.W, list, issues))
 }

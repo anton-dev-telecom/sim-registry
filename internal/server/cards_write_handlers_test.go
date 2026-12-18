@@ -369,7 +369,7 @@ func TestCardsWriteRoutesWithStubService(t *testing.T) {
 			return nil
 		},
 	}
-	h := httpapi.Chain(newMux(testAssets(), apiRoutesWithServices(nil, svc)),
+	h := httpapi.Chain(newMux(testAssets(), apiRoutesWithServices(nil, svc, nil)),
 		httpapi.SecurityHeaders,
 		httpapi.RecoverPanicsWith(httpapi.WithErrorMapper(core.MapError)),
 	)

@@ -8,7 +8,6 @@ import (
 	"registry3/internal/backups"
 	"registry3/internal/core"
 	"registry3/internal/httpapi"
-	"registry3/internal/imports"
 )
 
 // apiRoute описывает маршрут /api/: HTTP-метод, путь, новый обработчик handler
@@ -23,25 +22,28 @@ type apiRoute struct {
 }
 
 // apiRoutes возвращает полную таблицу маршрутов /api/ с реализациями сервисов
-// по умолчанию (auth.Service и cards.Service).
+// по умолчанию (auth.Service, cards.Service и imports.Service).
 func apiRoutes() []apiRoute {
-	return apiRoutesWithServices(nil, nil)
+	return apiRoutesWithServices(nil, nil, nil)
 }
 
 // apiRoutesWithAuth возвращает полную таблицу маршрутов /api/ с сервисом svc для
-// обработчиков auth (при nil используется auth.Service{}) и сервисом cards по умолчанию.
+// обработчиков auth (при nil используется auth.Service{}) и сервисами cards и
+// imports по умолчанию.
 func apiRoutesWithAuth(svc AuthService) []apiRoute {
-	return apiRoutesWithServices(svc, nil)
+	return apiRoutesWithServices(svc, nil, nil)
 }
 
 // apiRoutesWithServices возвращает полную таблицу маршрутов /api/ с сервисами
-// authSvc и cardsSvc для соответствующих обработчиков (при nil используются
-// auth.Service{} и cards.Service{}). Маршруты auth, чтения и изменения cards
-// регистрируют новые обработчики напрямую, а imports и backups пока используют
-// временный legacy-адаптер. Только POST /api/login не требует сеанса.
-func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService) []apiRoute {
+// authSvc, cardsSvc и importsSvc для соответствующих обработчиков (при nil
+// используются auth.Service{}, cards.Service{} и imports.Service{}). Маршруты
+// auth, cards и imports регистрируют новые обработчики напрямую, а backups
+// пока использует временный legacy-адаптер. Только POST /api/login не требует
+// сеанса.
+func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService) []apiRoute {
 	authHandlers := NewAuthHandlers(authSvc)
 	cardsHandlers := NewCardsHandlers(cardsSvc)
+	importsHandlers := NewImportsHandlers(importsSvc)
 	return []apiRoute{
 		{method: http.MethodPost, path: "/api/login", handler: authHandlers.Login, auth: false},
 		{method: http.MethodGet, path: "/api/me", handler: authHandlers.Me, auth: true},
@@ -59,11 +61,11 @@ func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService) []apiRout
 		{method: http.MethodGet, path: "/api/catalog", handler: cardsHandlers.Catalog, auth: true},
 		{method: http.MethodPost, path: "/api/catalog", handler: cardsHandlers.CatalogMutate, auth: true},
 		{method: http.MethodDelete, path: "/api/catalog", handler: cardsHandlers.CatalogMutate, auth: true},
-		{method: http.MethodPost, path: "/api/preview", legacy: imports.Preview, auth: true},
-		{method: http.MethodPost, path: "/api/apply", legacy: imports.Apply, auth: true},
-		{method: http.MethodGet, path: "/api/report", legacy: imports.Report, auth: true},
-		{method: http.MethodPost, path: "/api/undo", legacy: imports.Undo, auth: true},
-		{method: http.MethodGet, path: "/api/batches", legacy: imports.Batches, auth: true},
+		{method: http.MethodPost, path: "/api/preview", handler: importsHandlers.Preview, auth: true},
+		{method: http.MethodPost, path: "/api/apply", handler: importsHandlers.Apply, auth: true},
+		{method: http.MethodGet, path: "/api/report", handler: importsHandlers.Report, auth: true},
+		{method: http.MethodPost, path: "/api/undo", handler: importsHandlers.Undo, auth: true},
+		{method: http.MethodGet, path: "/api/batches", handler: importsHandlers.Batches, auth: true},
 		{method: http.MethodGet, path: "/api/audit", handler: cardsHandlers.Audit, auth: true},
 		{method: http.MethodGet, path: "/api/admin", handler: authHandlers.Admin, auth: true},
 		{method: http.MethodPut, path: "/api/users", handler: authHandlers.SaveUser, auth: true},

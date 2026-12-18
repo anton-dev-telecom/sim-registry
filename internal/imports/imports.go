@@ -1,11 +1,13 @@
 package imports
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/lib/pq"
 	"github.com/xuri/excelize/v2"
@@ -16,6 +18,22 @@ import (
 	"registry3/internal/core"
 )
 
+const (
+	// maxPreviewFileSize — максимальный допустимый размер загружаемого XLSX.
+	maxPreviewFileSize = 16 << 20
+	// maxPreviewRows — максимальное число строк первого листа (включая заголовок).
+	maxPreviewRows = 20000
+	// maxPreviewColumns — максимальное число столбцов первого листа.
+	maxPreviewColumns = 200
+	// maxPreviewIssues — число ошибок, возвращаемых в предпросмотре.
+	maxPreviewIssues = 10
+	// maxPreviewSample — число примеров карточек, возвращаемых в предпросмотре.
+	maxPreviewSample = 5
+)
+
+// Plan — сохранённый предпросмотр импорта: идентификатор, файл, режим,
+// счётчики, список изменений и проблемные строки. Сериализуется целиком в
+// таблицу previews и загружается оттуда по id+owner_hash в течение 30 минут.
 type Plan struct {
 	ID, File, Mode              string
 	Added, Changed, Fixed, Same int
@@ -23,47 +41,149 @@ type Plan struct {
 	Duplicates, Errors          []cards.Issue
 }
 
-// Preview handles POST /api/preview (requires "import" right). It parses an
-// XLSX upload (<= 16 MB, <= 20 000 rows x 200 columns, bounded unzip size).
-// With stage=headers it returns detected column mapping; otherwise it
-// validates mapping and mode ("add"/"update"), normalizes and validates rows
-// against existing phones/ICCs and actor permissions, stores the resulting
-// Plan in previews (30-minute TTL, replacing earlier previews of the session),
-// audits the check, and returns counts with sample errors and changes.
-func Preview(q *core.Req) {
-	core.Require(q.Can("import"))
-	core.Check(q.R.ParseMultipartForm(20 << 20))
-	file, h, e := q.R.FormFile("file")
-	if e != nil {
-		core.Fail("Нужен файл XLSX до 16 МБ")
+// Batch — запись истории импорта из таблицы import_sessions.
+type Batch struct {
+	ID       string
+	Actor    string
+	Dept     string
+	Created  time.Time
+	Filename string
+	Mode     string
+	Added    int
+	Changed  int
+	Skipped  int
+	Fixed    int
+	Undone   *time.Time
+}
+
+// PreviewInput — разобранные HTTP-слоем данные запроса POST /api/preview:
+// имя, размер и содержимое файла XLSX, стадия проверки, mapping и режим.
+type PreviewInput struct {
+	FileName string
+	FileSize int64
+	FileData []byte
+	Stage    string
+	Mapping  string
+	Mode     string
+}
+
+// PreviewResult — результат проверки файла. Для stage=headers заполнены
+// HeadersStage, Headers, Mapping и Count; иначе — ID, счётчики, Issues (до 10
+// ошибок) и Sample (до 5 изменений).
+type PreviewResult struct {
+	HeadersStage bool
+	Headers      []string
+	Mapping      []int
+	Count        int
+	ID           string
+	Added        int
+	Changed      int
+	Same         int
+	Fixed        int
+	Errors       int
+	Duplicates   int
+	Issues       []cards.Issue
+	Sample       []cards.Card
+}
+
+// ReportInput — параметры запроса GET /api/report: идентификатор предпросмотра
+// и тип отчёта ("duplicates" или "errors").
+type ReportInput struct {
+	ID   string
+	Type string
+}
+
+// ReportResult — данные XLSX-отчёта: имя файла без расширения и проблемные
+// строки для cards.WriteExcel.
+type ReportResult struct {
+	Name   string
+	Issues []cards.Issue
+}
+
+// ApplyInput — параметры подтверждения загрузки POST /api/apply.
+type ApplyInput struct {
+	ID string
+}
+
+// UndoInput — параметры отката загрузки POST /api/undo.
+type UndoInput struct {
+	ID string
+}
+
+// Service реализует доменные операции импорта Excel. Методы не зависят от
+// HTTP: принимают контекст, актора, хеш токена сеанса и типизированные входные
+// данные, возвращают типизированные результаты и ошибки core.Problem либо
+// нормализованные ошибки БД.
+type Service struct{}
+
+// RequireImportRight возвращает ошибку 403 «Нет доступа к этой операции»,
+// если у актора нет права "import".
+func RequireImportRight(actor core.Actor) error {
+	if !cards.Can(actor, "import") {
+		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
-	defer file.Close()
-	if h.Size > 16<<20 {
-		core.Fail("Файл больше 16 МБ")
+	return nil
+}
+
+// RequireUndoRights проверяет глобальные права, необходимые для отката
+// загрузки: отсутствие подразделения (dept == "") и права "backup", "import",
+// "edit", "archive", "icc". При их отсутствии возвращает ошибку 403
+// «Нет доступа к этой операции».
+func RequireUndoRights(actor core.Actor) error {
+	if err := cards.RequireGlobal(actor, "backup"); err != nil {
+		return err
 	}
-	f, e := excelize.OpenReader(file, excelize.Options{UnzipSizeLimit: 96 << 20, UnzipXMLSizeLimit: 12 << 20})
-	if e != nil {
-		core.Fail("Проверьте файл XLSX")
+	if !cards.Can(actor, "import") || !cards.Can(actor, "edit") || !cards.Can(actor, "archive") || !cards.Can(actor, "icc") {
+		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
+	}
+	return nil
+}
+
+// Preview проверяет загруженный XLSX (не более 16 МБ, 20 000 строк и 200
+// столбцов, с прежними ограничениями распаковки excelize). Требует право
+// "import" (403). При Stage == "headers" возвращает найденное соответствие
+// заголовков без проверки mapping и режима. Иначе разбирает mapping и режим
+// ("add"/"update"), сверяет строки с существующими телефонами/ICC, проверяет
+// права на строки (cards.Allowed), фиксирует IP через cards.ImportIPv4 и
+// сохраняет Plan в previews с TTL 30 минут (заменяя старые предпросмотры
+// сеанса), записывает аудит «Проверка импорта» и возвращает счётчики, первые
+// ошибки и примеры изменений. token — SHA-256 хеш токена cookie сеанса.
+func (Service) Preview(ctx context.Context, actor core.Actor, token string, in PreviewInput) (PreviewResult, error) {
+	if err := RequireImportRight(actor); err != nil {
+		return PreviewResult{}, err
+	}
+	if in.FileSize > maxPreviewFileSize || len(in.FileData) > maxPreviewFileSize {
+		return PreviewResult{}, core.Problem{Code: 400, Msg: "Файл больше 16 МБ"}
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(in.FileData), excelize.Options{UnzipSizeLimit: 96 << 20, UnzipXMLSizeLimit: 12 << 20})
+	if err != nil {
+		return PreviewResult{}, core.Problem{Code: 400, Msg: "Проверьте файл XLSX"}
 	}
 	defer f.Close()
 	sh := f.GetSheetName(0)
-	iter, e := f.Rows(sh)
-	core.Check(e)
+	iter, err := f.Rows(sh)
+	if err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
 	defer iter.Close()
 	rows := [][]string{}
 	for iter.Next() {
-		v, e := iter.Columns()
-		core.Check(e)
-		if len(v) > 200 || len(rows) > 20000 {
-			core.Fail("Максимум 20 000 строк и 200 столбцов")
+		v, err := iter.Columns()
+		if err != nil {
+			return PreviewResult{}, core.ToProblem(err)
+		}
+		if len(v) > maxPreviewColumns || len(rows) >= maxPreviewRows {
+			return PreviewResult{}, core.Problem{Code: 400, Msg: "Максимум 20 000 строк и 200 столбцов"}
 		}
 		rows = append(rows, v)
 	}
-	core.Check(iter.Error())
-	if len(rows) < 2 {
-		core.Fail("Нет данных на первом листе")
+	if err := iter.Error(); err != nil {
+		return PreviewResult{}, core.ToProblem(err)
 	}
-	if q.R.FormValue("stage") == "headers" {
+	if len(rows) < 2 {
+		return PreviewResult{}, core.Problem{Code: 400, Msg: "Нет данных на первом листе"}
+	}
+	if in.Stage == "headers" {
 		idx := make([]int, len(cards.Fields))
 		for j, n := range cards.Fields {
 			idx[j] = -1
@@ -74,25 +194,24 @@ func Preview(q *core.Req) {
 				}
 			}
 		}
-		q.Send(core.M{"headers": rows[0], "mapping": idx, "count": len(rows) - 1})
-		return
+		return PreviewResult{HeadersStage: true, Headers: rows[0], Mapping: idx, Count: len(rows) - 1}, nil
 	}
 	var idx []int
-	if json.Unmarshal([]byte(q.R.FormValue("mapping")), &idx) != nil || len(idx) != len(cards.Fields) || idx[1] < 0 {
-		core.Fail("Укажите столбец номера телефона")
+	if json.Unmarshal([]byte(in.Mapping), &idx) != nil || len(idx) != len(cards.Fields) || idx[1] < 0 {
+		return PreviewResult{}, core.Problem{Code: 400, Msg: "Укажите столбец номера телефона"}
 	}
 	seen := map[int]bool{}
 	for _, v := range idx {
 		if v >= len(rows[0]) || v < -1 || seen[v] {
-			core.Fail("Проверьте соответствие столбцов")
+			return PreviewResult{}, core.Problem{Code: 400, Msg: "Проверьте соответствие столбцов"}
 		}
 		if v >= 0 {
 			seen[v] = true
 		}
 	}
-	p := Plan{Changes: []cards.Card{}, Errors: []cards.Issue{}, ID: rand.Text(), File: h.Filename, Mode: q.R.FormValue("mode")}
+	p := Plan{Changes: []cards.Card{}, Errors: []cards.Issue{}, ID: rand.Text(), File: in.FileName, Mode: in.Mode}
 	if p.Mode != "add" && p.Mode != "update" {
-		core.Fail("Проверьте режим")
+		return PreviewResult{}, core.Problem{Code: 400, Msg: "Проверьте режим"}
 	}
 	data := make([]cards.Row, len(rows)-1)
 	var phones, iccs []string
@@ -107,20 +226,29 @@ func Preview(q *core.Req) {
 	}
 	existing := map[string]cards.Card{}
 	occupied := map[string]int64{}
-	records, e := core.DB.Query("SELECT id,version,vals FROM phone_numbers WHERE NOT removed AND (phone=ANY($1) OR icc=ANY($2))", pq.Array(phones), pq.Array(iccs))
-	core.Check(e)
+	records, err := core.DB.QueryContext(ctx, "SELECT id,version,vals FROM phone_numbers WHERE NOT removed AND (phone=ANY($1) OR icc=ANY($2))", pq.Array(phones), pq.Array(iccs))
+	if err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
 	defer records.Close()
 	for records.Next() {
 		var c cards.Card
 		var a []string
-		core.Check(records.Scan(&c.ID, &c.Version, pq.Array(&a)))
+		if err := records.Scan(&c.ID, &c.Version, pq.Array(&a)); err != nil {
+			return PreviewResult{}, core.ToProblem(err)
+		}
 		c.V = cards.Row(a)
 		existing[a[1]] = c
 		if a[2] != "" {
 			occupied[a[2]] = c.ID
 		}
 	}
-	core.Check(records.Err())
+	if err := records.Err(); err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
+	if err := records.Close(); err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
 	tel, serial := map[string]int{}, map[string]int{}
 	for i, raw := range data {
 		if raw == (cards.Row{}) {
@@ -141,12 +269,12 @@ func Preview(q *core.Req) {
 				}
 			}
 		} else if idx[11] < 0 {
-			a[11] = q.Dept
+			a[11] = actor.Dept
 		}
 		a[3] = cards.ImportIPv4(a[3])
 		msg := cards.Clean(&a)
 		why := []string{}
-		if ok && (p.Mode == "add" || q.Dept != "" && c.V[11] != q.Dept) {
+		if ok && (p.Mode == "add" || actor.Dept != "" && c.V[11] != actor.Dept) {
 			why = append(why, "Телефон в базе")
 		}
 		if n := tel[a[1]]; n > 0 {
@@ -164,13 +292,15 @@ func Preview(q *core.Req) {
 		}
 		if msg == "" && idx[2] >= 0 && a[2] != "" {
 			cell, _ := excelize.CoordinatesToCellName(idx[2]+1, line)
-			typ, e := f.GetCellType(sh, cell)
-			core.Check(e)
+			typ, err := f.GetCellType(sh, cell)
+			if err != nil {
+				return PreviewResult{}, core.ToProblem(err)
+			}
 			if typ != excelize.CellTypeSharedString && typ != excelize.CellTypeInlineString {
 				msg = "ICC должен быть текстом"
 			}
 		}
-		if msg == "" && !cards.Allowed(q.Actor, a, old) {
+		if msg == "" && !cards.Allowed(actor, a, old) {
 			msg = "Недостаточно прав для этой строки"
 		}
 		if msg != "" {
@@ -196,173 +326,238 @@ func Preview(q *core.Req) {
 		c.V = a
 		p.Changes = append(p.Changes, c)
 	}
-	_, e = core.DB.Exec("DELETE FROM previews WHERE created<now()-interval '30 min' OR owner_hash=$1", q.Token())
-	core.Check(e)
-	_, e = core.DB.Exec("INSERT INTO previews(id,owner_hash,payload) VALUES($1,$2,$3)", p.ID, q.Token(), core.JSONStr(p))
-	core.Check(e)
-	q.Audit("Проверка импорта", p.File)
-	q.Send(core.M{"id": p.ID, "added": p.Added, "changed": p.Changed, "same": p.Same, "errors": len(p.Errors), "duplicates": len(p.Duplicates), "fixed": p.Fixed, "issues": p.Errors[:min(10, len(p.Errors))], "sample": p.Changes[:min(5, len(p.Changes))]})
+	if _, err := core.DB.ExecContext(ctx, "DELETE FROM previews WHERE created<now()-interval '30 min' OR owner_hash=$1", token); err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
+	payload, err := json.Marshal(p)
+	if err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
+	if _, err := core.DB.ExecContext(ctx, "INSERT INTO previews(id,owner_hash,payload) VALUES($1,$2,$3)", p.ID, token, string(payload)); err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
+	if err := core.WriteAudit(ctx, core.DB, actor, "Проверка импорта", p.File); err != nil {
+		return PreviewResult{}, core.ToProblem(err)
+	}
+	return PreviewResult{
+		ID:         p.ID,
+		Added:      p.Added,
+		Changed:    p.Changed,
+		Same:       p.Same,
+		Fixed:      p.Fixed,
+		Errors:     len(p.Errors),
+		Duplicates: len(p.Duplicates),
+		Issues:     p.Errors[:min(maxPreviewIssues, len(p.Errors))],
+		Sample:     p.Changes[:min(maxPreviewSample, len(p.Changes))],
+	}, nil
 }
 
-// plan loads a non-expired (30-minute) preview owned by the current session
-// token. Requires the "import" right and panics with 400 when the preview is
-// missing, expired, or owned by another session.
-func plan(q *core.Req, id string) Plan {
-	core.Require(q.Can("import"))
+// loadPlan загружает неистёкший (30 минут) предпросмотр по id и owner_hash
+// (хешу токена сеанса). Требует право "import" (403); при отсутствии,
+// истечении срока или принадлежности другому сеансу возвращает 400
+// «Проверьте файл заново. Предпросмотр устарел».
+func (Service) loadPlan(ctx context.Context, actor core.Actor, token, id string) (Plan, error) {
+	if err := RequireImportRight(actor); err != nil {
+		return Plan{}, err
+	}
 	var raw []byte
 	var p Plan
-	if core.DB.QueryRow("SELECT payload FROM previews WHERE id=$1 AND owner_hash=$2 AND created>now()-interval '30 min'", id, q.Token()).Scan(&raw) != nil {
-		core.Fail("Проверьте файл заново. Предпросмотр устарел")
+	if err := core.DB.QueryRowContext(ctx, "SELECT payload FROM previews WHERE id=$1 AND owner_hash=$2 AND created>now()-interval '30 min'", id, token).Scan(&raw); err != nil {
+		return Plan{}, core.Problem{Code: 400, Msg: "Проверьте файл заново. Предпросмотр устарел"}
 	}
-	core.Check(json.Unmarshal(raw, &p))
-	return p
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return Plan{}, core.ToProblem(err)
+	}
+	return p, nil
 }
 
-// Report handles GET /api/report?id=...&type=duplicates|errors: loads the
-// session's preview, audits the export, and streams an XLSX report of
-// duplicate or error rows.
-func Report(q *core.Req) {
-	p := plan(q, q.R.URL.Query().Get("id"))
-	v := p.Duplicates
+// Report формирует данные XLSX-отчёта для запроса GET /api/report: загружает
+// предпросмотр сеанса (право "import", TTL 30 минут), выбирает дубликаты или
+// ошибки по in.Type, записывает аудит «Отчёт Excel» с detail
+// "Duplicates <файл>" или "Errors <файл>" и возвращает имя и проблемные строки.
+func (s Service) Report(ctx context.Context, actor core.Actor, token string, in ReportInput) (ReportResult, error) {
+	p, err := s.loadPlan(ctx, actor, token, in.ID)
+	if err != nil {
+		return ReportResult{}, err
+	}
+	issues := p.Duplicates
 	name := "Duplicates"
-	if q.R.URL.Query().Get("type") == "errors" {
-		v = p.Errors
+	if in.Type == "errors" {
+		issues = p.Errors
 		name = "Errors"
 	}
-	q.Audit("Отчёт Excel", name+" "+p.File)
-	cards.Excel(q, name, nil, v)
+	if err := core.WriteAudit(ctx, core.DB, actor, "Отчёт Excel", name+" "+p.File); err != nil {
+		return ReportResult{}, core.ToProblem(err)
+	}
+	if issues == nil {
+		issues = []cards.Issue{}
+	}
+	return ReportResult{Name: name, Issues: issues}, nil
 }
 
-// Apply handles POST /api/apply: loads the session's preview, requires at
-// least one change, optionally creates a pre-import backup (PRE_IMPORT_BACKUP,
-// default "1"), and in a single transaction inserts import_sessions and writes
-// card changes via cards.Write.
-func Apply(q *core.Req) {
-	var a struct{ ID string }
-	q.Body(&a)
-	p := plan(q, a.ID)
+// Apply подтверждает загрузку POST /api/apply: загружает предпросмотр сеанса
+// (право "import"), требует хотя бы одного изменения (400 «Нет изменений»),
+// при PRE_IMPORT_BACKUP=1 (по умолчанию) создаёт резервную копию
+// backups.MakeBackup(actor.Login, actor.IP), а затем в одной транзакции
+// core.InTx вставляет import_sessions и записывает изменения карточек через
+// cards.Write с действием «Импорт» и batch = ID предпросмотра.
+func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in ApplyInput) error {
+	p, err := s.loadPlan(ctx, actor, token, in.ID)
+	if err != nil {
+		return err
+	}
 	if len(p.Changes) == 0 {
-		core.Fail("Нет изменений")
+		return core.Problem{Code: 400, Msg: "Нет изменений"}
 	}
 	if config.Env("PRE_IMPORT_BACKUP", "1") == "1" {
-		backups.MakeBackup(q.Login, q.IP)
+		backups.MakeBackup(actor.Login, actor.IP)
 	}
-	q.Begin()
-	_, e := q.Tx.Exec("INSERT INTO import_sessions(id,actor,dept,filename,mode,added,changed,skipped,fixed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", p.ID, q.Login, q.Dept, p.File, p.Mode, p.Added, p.Changed, p.Same+len(p.Errors)+len(p.Duplicates), p.Fixed)
-	core.Check(e)
-	core.Check(cards.Write(legacyContext(q), legacyTx(q), p.Changes, "Импорт", p.ID))
-	q.Commit()
-	q.Send(core.M{})
-}
-
-// Batches handles GET /api/batches (requires "import" right): returns up to
-// 200 recent import sessions within the actor's department scope.
-func Batches(q *core.Req) {
-	core.Require(q.Can("import"))
-	q.Send(core.Query("SELECT * FROM import_sessions WHERE ($1='' OR dept=$1) ORDER BY created DESC LIMIT 200", q.Dept))
-}
-
-// Undo handles POST /api/undo. It requires global scope plus "backup",
-// "import", "edit", "archive", and "icc" rights, then in one transaction marks
-// the batch undone and restores audit_log snapshots: soft-deleting added rows
-// and reverting updated rows with optimistic version checks. Panics with 400
-// if any imported record was modified afterwards or history is missing.
-func Undo(q *core.Req) {
-	q.Global("backup")
-	core.Require(q.Can("import") && q.Can("edit") && q.Can("archive") && q.Can("icc"))
-	var a struct{ ID string }
-	q.Body(&a)
-	q.Begin()
-	r, e := q.Tx.Exec("UPDATE import_sessions SET undone=now() WHERE id=$1 AND undone IS NULL", a.ID)
-	core.Check(e)
-	if n, _ := r.RowsAffected(); n != 1 {
-		core.Fail("Загрузка не найдена или уже отменена")
-	}
-	rows, e := q.Tx.Query("SELECT number_id,version,previous FROM audit_log WHERE batch=$1 ORDER BY number_id", a.ID)
-	core.Check(e)
-	var changes []cards.Card
-	var ids, versions []int64
-	for rows.Next() {
-		var c cards.Card
-		var prev []string
-		core.Check(rows.Scan(&c.ID, &c.Version, pq.Array(&prev)))
-		if prev == nil {
-			ids = append(ids, c.ID)
-			versions = append(versions, c.Version)
-		} else {
-			c.V = cards.Row(prev)
-			changes = append(changes, c)
+	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO import_sessions(id,actor,dept,filename,mode,added,changed,skipped,fixed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", p.ID, actor.Login, actor.Dept, p.File, p.Mode, p.Added, p.Changed, p.Same+len(p.Errors)+len(p.Duplicates), p.Fixed); err != nil {
+			return err
 		}
-	}
-	core.Check(rows.Err())
-	rows.Close()
-	if len(ids)+len(changes) == 0 {
-		core.Fail("Не найдена история импорта")
-	}
-	core.Check(cards.Action(legacyContext(q), legacyTx(q), "Откат импорта", ""))
-	r, e = q.Tx.Exec("UPDATE phone_numbers n SET removed=true,version=n.version+1 FROM unnest($1::bigint[],$2::bigint[]) AS a(id,v) WHERE n.id=a.id AND n.version=a.v AND NOT removed", pq.Array(ids), pq.Array(versions))
-	core.Check(e)
-	if n, _ := r.RowsAffected(); int(n) != len(ids) {
-		core.Fail("После импорта записи менялись. Откат отменён полностью")
-	}
-	if len(changes) > 0 {
-		core.Check(cards.Write(legacyContext(q), legacyTx(q), changes, "Откат импорта", ""))
-	}
-	q.Audit("Отмена загрузки", a.ID)
-	q.Commit()
-	q.Send(core.M{})
+		return cards.Write(ctx, tx, p.Changes, "Импорт", p.ID)
+	})
 }
 
-// FromV2 migrates data from a v2 schema (CLI "from-v2"): requires empty staff
-// and phone_numbers tables, then in a single transaction creates the
-// "Редактор 2.0" role, imports sim_users and sim_audit, and inserts sim_cards
-// via cards.Write before committing.
+// Batches возвращает до 200 записей истории импорта из import_sessions в
+// области подразделения актора (сортировка created DESC). Требует право
+// "import" (403). Пустой результат возвращается не-nil срезом.
+func (Service) Batches(ctx context.Context, actor core.Actor) ([]Batch, error) {
+	if err := RequireImportRight(actor); err != nil {
+		return nil, err
+	}
+	rows, err := core.DB.QueryContext(ctx, "SELECT id,actor,dept,created,filename,mode,added,changed,skipped,fixed,undone FROM import_sessions WHERE ($1='' OR dept=$1) ORDER BY created DESC LIMIT 200", actor.Dept)
+	if err != nil {
+		return nil, core.ToProblem(err)
+	}
+	defer rows.Close()
+	list := []Batch{}
+	for rows.Next() {
+		var b Batch
+		if err := rows.Scan(&b.ID, &b.Actor, &b.Dept, &b.Created, &b.Filename, &b.Mode, &b.Added, &b.Changed, &b.Skipped, &b.Fixed, &b.Undone); err != nil {
+			return nil, core.ToProblem(err)
+		}
+		list = append(list, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, core.ToProblem(err)
+	}
+	return list, nil
+}
+
+// Undo откатывает загрузку POST /api/undo. Требует глобальные права "backup",
+// "import", "edit", "archive", "icc" (403). В одной транзакции core.InTx
+// отмечает загрузку отменённой, читает audit_log по batch, выполняет
+// cards.Action, мягко удаляет добавленные записи с проверкой версий (400
+// «После импорта записи менялись. Откат отменён полностью» при расхождении),
+// откатывает изменённые записи через cards.Write и пишет аудит «Отмена
+// загрузки». Возвращает 400 «Загрузка не найдена или уже отменена» и
+// «Не найдена история импорта» при отсутствии загрузки или истории.
+func (Service) Undo(ctx context.Context, actor core.Actor, in UndoInput) error {
+	if err := RequireUndoRights(actor); err != nil {
+		return err
+	}
+	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		r, err := tx.ExecContext(ctx, "UPDATE import_sessions SET undone=now() WHERE id=$1 AND undone IS NULL", in.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := r.RowsAffected(); n != 1 {
+			return core.Problem{Code: 400, Msg: "Загрузка не найдена или уже отменена"}
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT number_id,version,previous FROM audit_log WHERE batch=$1 ORDER BY number_id", in.ID)
+		if err != nil {
+			return err
+		}
+		var changes []cards.Card
+		var ids, versions []int64
+		for rows.Next() {
+			var c cards.Card
+			var prev []string
+			if err := rows.Scan(&c.ID, &c.Version, pq.Array(&prev)); err != nil {
+				rows.Close()
+				return err
+			}
+			if prev == nil {
+				ids = append(ids, c.ID)
+				versions = append(versions, c.Version)
+			} else {
+				c.V = cards.Row(prev)
+				changes = append(changes, c)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		if len(ids)+len(changes) == 0 {
+			return core.Problem{Code: 400, Msg: "Не найдена история импорта"}
+		}
+		if err := cards.Action(ctx, tx, "Откат импорта", ""); err != nil {
+			return err
+		}
+		r, err = tx.ExecContext(ctx, "UPDATE phone_numbers n SET removed=true,version=n.version+1 FROM unnest($1::bigint[],$2::bigint[]) AS a(id,v) WHERE n.id=a.id AND n.version=a.v AND NOT removed", pq.Array(ids), pq.Array(versions))
+		if err != nil {
+			return err
+		}
+		if n, _ := r.RowsAffected(); int(n) != len(ids) {
+			return core.Problem{Code: 400, Msg: "После импорта записи менялись. Откат отменён полностью"}
+		}
+		if len(changes) > 0 {
+			if err := cards.Write(ctx, tx, changes, "Откат импорта", ""); err != nil {
+				return err
+			}
+		}
+		return tx.Audit(ctx, "Отмена загрузки", in.ID)
+	})
+}
+
+// FromV2 переносит данные из схемы v2 (CLI "from-v2"): требует пустые таблицы
+// staff и phone_numbers, затем в одной транзакции core.InTx создаёт роль
+// «Редактор 2.0», импортирует sim_users и sim_audit и вставляет sim_cards через
+// cards.Write с действием «Перенос 2.0». При ошибке или панике транзакция
+// откатывается, а паника пробрасывается в main.
 func FromV2() {
+	ctx := context.Background()
 	var empty bool
-	core.Check(core.DB.QueryRow("SELECT NOT EXISTS(SELECT FROM staff) AND NOT EXISTS(SELECT FROM phone_numbers)").Scan(&empty))
+	core.Check(core.DB.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT FROM staff) AND NOT EXISTS(SELECT FROM phone_numbers)").Scan(&empty))
 	if !empty {
 		core.Fail("Нужна новая схема 3.0 без пользователей и номеров")
 	}
-	q := &core.Req{Actor: core.Actor{Login: "migration", IP: "local"}}
-	q.Begin()
-	defer func() {
-		if q.Tx != nil {
-			q.Tx.Rollback()
+	actor := core.Actor{Login: "migration", IP: "local"}
+	core.Check(core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO roles VALUES ('Редактор 2.0',ARRAY['create','edit','icc','import'])"); err != nil {
+			return err
 		}
-	}()
-	_, e := q.Tx.Exec("INSERT INTO roles VALUES ('Редактор 2.0',ARRAY['create','edit','icc','import'])")
-	core.Check(e)
-	_, e = q.Tx.Exec(`INSERT INTO staff(login,pass,role,enabled) SELECT login,password_hash,CASE role WHEN 'admin' THEN 'Администратор' WHEN 'edit' THEN 'Редактор 2.0' ELSE 'Наблюдатель' END,role<>'off' FROM sim_users`)
-	core.Check(e)
-	_, e = q.Tx.Exec(`INSERT INTO audit_log(at,actor,ip,action,detail) SELECT happened::timestamptz,actor,'v2',action,detail FROM sim_audit ORDER BY id`)
-	core.Check(e)
-	rows, e := q.Tx.Query("SELECT ARRAY[purpose,phone,icc,ip,operator_name,tariff,location,paperwork,note,peu,'Активна','',''] FROM sim_cards ORDER BY id")
-	core.Check(e)
-	var list []cards.Card
-	for rows.Next() {
-		var a []string
-		core.Check(rows.Scan(pq.Array(&a)))
-		list = append(list, cards.Card{V: cards.Row(a)})
-	}
-	core.Check(rows.Err())
-	rows.Close()
-	if len(list) > 0 {
-		core.Check(cards.Write(legacyContext(q), legacyTx(q), list, "Перенос 2.0", ""))
-	}
-	q.Commit()
-}
-
-// legacyContext возвращает контекст HTTP-запроса для legacy core.Req либо
-// context.Background для CLI-операций (from-v2) без HTTP-запроса.
-func legacyContext(q *core.Req) context.Context {
-	if q != nil && q.R != nil {
-		return q.R.Context()
-	}
-	return context.Background()
-}
-
-// legacyTx обёртывает активную транзакцию q.Tx в core.TxSession с актором q
-// для вызова нового API cards до перевода импорта на core.InTx в шаге 8.
-func legacyTx(q *core.Req) *core.TxSession {
-	return core.NewTxSession(q.Tx, q.Actor)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO staff(login,pass,role,enabled) SELECT login,password_hash,CASE role WHEN 'admin' THEN 'Администратор' WHEN 'edit' THEN 'Редактор 2.0' ELSE 'Наблюдатель' END,role<>'off' FROM sim_users`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_log(at,actor,ip,action,detail) SELECT happened::timestamptz,actor,'v2',action,detail FROM sim_audit ORDER BY id`); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT ARRAY[purpose,phone,icc,ip,operator_name,tariff,location,paperwork,note,peu,'Активна','',''] FROM sim_cards ORDER BY id")
+		if err != nil {
+			return err
+		}
+		var list []cards.Card
+		for rows.Next() {
+			var a []string
+			if err := rows.Scan(pq.Array(&a)); err != nil {
+				rows.Close()
+				return err
+			}
+			list = append(list, cards.Card{V: cards.Row(a)})
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		if len(list) > 0 {
+			return cards.Write(ctx, tx, list, "Перенос 2.0", "")
+		}
+		return nil
+	}))
 }
