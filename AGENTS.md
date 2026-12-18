@@ -3,7 +3,7 @@
 ## Layout and entrypoints
 - Single Go `package main` (module `registry3`, Go 1.24.4). No framework or router library: routes are switched in `handle()` in `main.go`; domain handlers live in `auth.go`, `cards.go` (validation/query/catalog/history), `imports.go` (Excel preview/apply/undo/reports), `backups.go`.
 - `main.go` embeds `web`, `migrations`, and `docs/openapi.yaml` via `//go:embed`. Server changes that touch static files or migrations require rebuilding the binary; there are no runtime asset files.
-- UI source is `ui/app.tsx` + `ui/app.css`. Generated, committed assets are `web/app.js`, `web/app.css`, and `web/*.woff2`; never hand-edit those. Edit `ui/` and rebuild.
+- UI source is `ui/app.tsx` + `ui/app.css`; the only tracked file in `web/` is `index.html`. `web/app.js`, `web/app.css`, and `web/*.woff2` are generated and gitignored — never hand-edit them and always build the UI before `go build`/before committing UI changes.
 - Runtime needs PostgreSQL 14+ with `pg_trgm`, and `pg_dump` matching the server major version.
 
 ## Commands
@@ -11,7 +11,7 @@
 - Go unit tests (no DB needed): `go test ./...`; single: `go test ./... -run TestValidation`. Also `go vet ./...`.
 - Format and lint (golangci-lint v2 config in `.golangci.yml`): `golangci-lint fmt` (gofmt + goimports), `golangci-lint run ./...`.
 - Binaries: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o sim-register .`; Windows: same with `GOOS=windows` and output `SimRegister.exe`.
-- Rebuild UI before producing a binary whenever `ui/` changed, since the binary embeds `web/`.
+- Rebuild UI before producing a binary whenever `ui/` changed, since the binary embeds `web/`. `make build` / `make build-windows` do this automatically (`ui` target installs deps if missing and runs `npm run build`). Go itself has no pre-build hook; always use `make build` or run `(cd ui && npm run build)` before `go build`.
 - No CI config exists.
 
 ## Integration tests
