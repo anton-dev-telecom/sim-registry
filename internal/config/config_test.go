@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// unsetEnv removes key from the environment and registers a cleanup that
+// restores its previous value (or absence).
 func unsetEnv(t *testing.T, key string) {
 	t.Helper()
 	old, ok := os.LookupEnv(key)
@@ -21,6 +23,7 @@ func unsetEnv(t *testing.T, key string) {
 	})
 }
 
+// TestEnv checks Env fallback and non-empty environment lookup.
 func TestEnv(t *testing.T) {
 	t.Setenv("SIM_TEST_ENV", "")
 	if got := Env("SIM_TEST_ENV", "default"); got != "default" {
@@ -32,6 +35,7 @@ func TestEnv(t *testing.T) {
 	}
 }
 
+// TestNum checks positive integer parsing and fallback for invalid values.
 func TestNum(t *testing.T) {
 	for _, tc := range []struct {
 		raw  string
@@ -50,6 +54,8 @@ func TestNum(t *testing.T) {
 	}
 }
 
+// TestLoad verifies BOM and comment handling, values containing '=', and that
+// existing environment variables take precedence over the config file.
 func TestLoad(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sim.conf")
@@ -70,6 +76,7 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// TestLoadMissingFile verifies that a non-existent config file is not an error.
 func TestLoadMissingFile(t *testing.T) {
 	t.Setenv("SIM_CONFIG", filepath.Join(t.TempDir(), "missing.conf"))
 	if err := Load(); err != nil {
@@ -77,6 +84,7 @@ func TestLoadMissingFile(t *testing.T) {
 	}
 }
 
+// TestLoadInvalidLine verifies that a line without '=' returns an error.
 func TestLoadInvalidLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sim.conf")
 	if err := os.WriteFile(path, []byte("NO_EQUALS\n"), 0600); err != nil {

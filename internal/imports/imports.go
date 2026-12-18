@@ -22,6 +22,13 @@ type Plan struct {
 	Duplicates, Errors          []cards.Issue
 }
 
+// Preview handles POST /api/preview (requires "import" right). It parses an
+// XLSX upload (<= 16 MB, <= 20 000 rows x 200 columns, bounded unzip size).
+// With stage=headers it returns detected column mapping; otherwise it
+// validates mapping and mode ("add"/"update"), normalizes and validates rows
+// against existing phones/ICCs and actor permissions, stores the resulting
+// Plan in previews (30-minute TTL, replacing earlier previews of the session),
+// audits the check, and returns counts with sample errors and changes.
 func Preview(q *core.Req) {
 	core.Require(q.Can("import"))
 	core.Check(q.R.ParseMultipartForm(20 << 20))
@@ -195,6 +202,10 @@ func Preview(q *core.Req) {
 	q.Audit("Проверка импорта", p.File)
 	q.Send(core.M{"id": p.ID, "added": p.Added, "changed": p.Changed, "same": p.Same, "errors": len(p.Errors), "duplicates": len(p.Duplicates), "fixed": p.Fixed, "issues": p.Errors[:min(10, len(p.Errors))], "sample": p.Changes[:min(5, len(p.Changes))]})
 }
+
+// plan loads a non-expired (30-minute) preview owned by the current session
+// token. Requires the "import" right and panics with 400 when the preview is
+// missing, expired, or owned by another session.
 func plan(q *core.Req, id string) Plan {
 	core.Require(q.Can("import"))
 	var raw []byte
@@ -205,6 +216,10 @@ func plan(q *core.Req, id string) Plan {
 	core.Check(json.Unmarshal(raw, &p))
 	return p
 }
+
+// Report handles GET /api/report?id=...&type=duplicates|errors: loads the
+// session's preview, audits the export, and streams an XLSX report of
+// duplicate or error rows.
 func Report(q *core.Req) {
 	p := plan(q, q.R.URL.Query().Get("id"))
 	v := p.Duplicates
@@ -216,6 +231,11 @@ func Report(q *core.Req) {
 	q.Audit("Отчёт Excel", name+" "+p.File)
 	cards.Excel(q, name, nil, v)
 }
+
+// Apply handles POST /api/apply: loads the session's preview, requires at
+// least one change, optionally creates a pre-import backup (PRE_IMPORT_BACKUP,
+// default "1"), and in a single transaction inserts import_sessions and writes
+// card changes via cards.Write.
 func Apply(q *core.Req) {
 	var a struct{ ID string }
 	q.Body(&a)
@@ -233,10 +253,19 @@ func Apply(q *core.Req) {
 	q.Commit()
 	q.Send(core.M{})
 }
+
+// Batches handles GET /api/batches (requires "import" right): returns up to
+// 200 recent import sessions within the actor's department scope.
 func Batches(q *core.Req) {
 	core.Require(q.Can("import"))
 	q.Send(core.Query("SELECT * FROM import_sessions WHERE ($1='' OR dept=$1) ORDER BY created DESC LIMIT 200", q.Dept))
 }
+
+// Undo handles POST /api/undo. It requires global scope plus "backup",
+// "import", "edit", "archive", and "icc" rights, then in one transaction marks
+// the batch undone and restores audit_log snapshots: soft-deleting added rows
+// and reverting updated rows with optimistic version checks. Panics with 400
+// if any imported record was modified afterwards or history is missing.
 func Undo(q *core.Req) {
 	q.Global("backup")
 	core.Require(q.Can("import") && q.Can("edit") && q.Can("archive") && q.Can("icc"))
@@ -282,6 +311,11 @@ func Undo(q *core.Req) {
 	q.Commit()
 	q.Send(core.M{})
 }
+
+// FromV2 migrates data from a v2 schema (CLI "from-v2"): requires empty staff
+// and phone_numbers tables, then in a single transaction creates the
+// "Редактор 2.0" role, imports sim_users and sim_audit, and inserts sim_cards
+// via cards.Write before committing.
 func FromV2() {
 	var empty bool
 	core.Check(core.DB.QueryRow("SELECT NOT EXISTS(SELECT FROM staff) AND NOT EXISTS(SELECT FROM phone_numbers)").Scan(&empty))

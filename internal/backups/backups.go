@@ -19,7 +19,15 @@ import (
 
 var backupLock sync.Mutex
 
+// backupDir returns BACKUP_DIR or "backups" when unset.
 func backupDir() string { return config.Env("BACKUP_DIR", "backups") }
+
+// MakeBackup creates a custom-format pg_dump snapshot in backupDir under a
+// non-blocking process-wide lock. It writes to a .tmp file with a 4-minute
+// timeout (excluding sessions and previews data), atomically renames it to
+// SIM-<timestamp>-<random>.dump, and records an audit_log entry for actor/ip.
+// It panics with 400 when another backup is running or pg_dump fails, and via
+// core.Check on filesystem or database errors. Returns the created file name.
 func MakeBackup(actor, ip string) string {
 	if !backupLock.TryLock() {
 		core.Fail("Уже создаётся копия. Повторите позже")
@@ -42,6 +50,11 @@ func MakeBackup(actor, ip string) string {
 	core.Check(e)
 	return name
 }
+
+// Schedule runs maintenance every minute until ctx is cancelled: it deletes
+// expired sessions and previews older than 30 minutes, and starts MakeBackup
+// once per day at BACKUP_TIME (default "02:00"). Panics in a tick are logged
+// and recovered so the scheduler keeps running.
 func Schedule(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
@@ -67,6 +80,11 @@ func Schedule(ctx context.Context) {
 		}
 	}
 }
+
+// System handles global-only (backup right) routes: POST backup creates an
+// immediate backup and returns its file name; GET system reports the
+// PostgreSQL version, database size, existing .dump files, schedule time,
+// request/error counters, uptime, and open pool connections.
 func System(q *core.Req, route string) {
 	q.Global("backup")
 	if route == "POST backup" {

@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+// mustPanic runs fn, fails the test if it does not panic, and returns the
+// recovered panic value.
 func mustPanic(t *testing.T, fn func()) any {
 	t.Helper()
 	var got any
@@ -23,6 +25,7 @@ func mustPanic(t *testing.T, fn func()) any {
 	return got
 }
 
+// TestFailAndRequire checks the panic payloads of Fail and Require.
 func TestFailAndRequire(t *testing.T) {
 	p, ok := mustPanic(t, func() { Fail("bad request") }).(Problem)
 	if !ok || p.Code != 400 || p.Msg != "bad request" {
@@ -35,6 +38,7 @@ func TestFailAndRequire(t *testing.T) {
 	Require(true)
 }
 
+// TestCheck verifies that Check ignores nil and re-panics non-nil errors.
 func TestCheck(t *testing.T) {
 	Check(nil)
 	err := errors.New("boom")
@@ -43,12 +47,15 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// TestJSONStr verifies compact JSON marshaling.
 func TestJSONStr(t *testing.T) {
 	if got := JSONStr(M{"a": 1}); got != `{"a":1}` {
 		t.Fatalf("JSONStr = %q", got)
 	}
 }
 
+// TestCanAndGlobal covers specific and wildcard rights and department scoping
+// in Global.
 func TestCanAndGlobal(t *testing.T) {
 	q := &Req{Actor: Actor{Rights: []string{"edit"}}}
 	if !q.Can("edit") || q.Can("archive") {
@@ -66,6 +73,7 @@ func TestCanAndGlobal(t *testing.T) {
 	}
 }
 
+// TestToken verifies empty and SHA-256 hashed sim3 cookie handling.
 func TestToken(t *testing.T) {
 	q := &Req{R: httptest.NewRequest("GET", "/", nil)}
 	if got := q.Token(); got != "" {
@@ -78,6 +86,8 @@ func TestToken(t *testing.T) {
 	}
 }
 
+// TestBodyAndSend covers JSON request decoding, JSON response headers and body,
+// and the 400 Problem raised for malformed JSON.
 func TestBodyAndSend(t *testing.T) {
 	q := &Req{R: httptest.NewRequest("POST", "/", strings.NewReader(`{"x":1}`)), W: httptest.NewRecorder()}
 	var in struct{ X int }

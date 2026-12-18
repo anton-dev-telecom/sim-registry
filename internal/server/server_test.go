@@ -8,6 +8,7 @@ import (
 	"testing/fstest"
 )
 
+// testAssets returns an in-memory filesystem with minimal OpenAPI and UI files.
 func testAssets() fstest.MapFS {
 	return fstest.MapFS{
 		"docs/openapi.yaml":  {Data: []byte("openapi: 3.0.0\n")},
@@ -15,6 +16,7 @@ func testAssets() fstest.MapFS {
 	}
 }
 
+// TestOpenAPI verifies /openapi.yaml status, content type, and body.
 func TestOpenAPI(t *testing.T) {
 	rec := httptest.NewRecorder()
 	Handler(testAssets()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.yaml", nil))
@@ -29,6 +31,8 @@ func TestOpenAPI(t *testing.T) {
 	}
 }
 
+// TestStaticFilesAndHeaders checks index serving, security headers, and 404
+// for non-root paths with a trailing slash.
 func TestStaticFilesAndHeaders(t *testing.T) {
 	rec := httptest.NewRecorder()
 	Handler(testAssets()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -59,6 +63,8 @@ func TestStaticFilesAndHeaders(t *testing.T) {
 	}
 }
 
+// TestMutationRequiresRegistryHeaderAndOrigin checks 403 when X-Registry is
+// missing or Origin does not match the request origin.
 func TestMutationRequiresRegistryHeaderAndOrigin(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/cards", nil)
@@ -78,6 +84,7 @@ func TestMutationRequiresRegistryHeaderAndOrigin(t *testing.T) {
 	}
 }
 
+// TestMetricsForbidden checks /metrics bearer token enforcement.
 func TestMetricsForbidden(t *testing.T) {
 	t.Setenv("METRICS_TOKEN", "")
 	rec := httptest.NewRecorder()

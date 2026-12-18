@@ -24,8 +24,10 @@ type Card struct {
 
 var digits = regexp.MustCompile(`^[0-9]{10}$`)
 
-// Excel sometimes exports decimal octets padded with zeros. Keep malformed
-// values intact for the same strict validation used by the manual form.
+// ImportIPv4 strips leading zeros from decimal octets exported by Excel (for
+// example, "010.000.008.009" becomes "10.0.8.9"). Malformed or non-IPv4 values
+// are returned unchanged so validate applies the same strict rules as the
+// manual form.
 func ImportIPv4(raw string) string {
 	parts := strings.SplitN(raw, ".", 5)
 	if len(parts) != 4 {
@@ -47,6 +49,9 @@ func ImportIPv4(raw string) string {
 	return ip
 }
 
+// validate checks that the phone is exactly 10 digits and the optional IP is a
+// strict IPv4 address without leading zeros. Returns a Russian error message
+// or "" when valid.
 func validate(a Row) string {
 	var issues []string
 	if !digits.MatchString(a[1]) {
@@ -60,6 +65,10 @@ func validate(a Row) string {
 	return strings.Join(issues, ". ")
 }
 
+// Clean normalizes a card row in place: trims whitespace (except phone and IP),
+// enforces a 16000-character field limit, defaults an empty status to "Активна",
+// checks allowed statuses and ICC length (<= 200), and validates phone/IP.
+// Returns a user-facing error message or "" when valid.
 func Clean(a *Row) string {
 	for j := range a {
 		if j != 1 && j != 3 {
@@ -82,6 +91,11 @@ func Clean(a *Row) string {
 	}
 	return validate(*a)
 }
+
+// Allowed checks row-level permissions: department-scoped actors may only
+// access their own department; creating requires "create" (plus "archive" for
+// archived cards); editing requires "edit", "icc" when ICC changes, and
+// "archive" when moving to or from "Архив".
 func Allowed(q *core.Req, a Row, old *Row) bool {
 	if q.Dept != "" && a[11] != q.Dept {
 		return false
@@ -91,12 +105,20 @@ func Allowed(q *core.Req, a Row, old *Row) bool {
 	}
 	return q.Can("edit") && (old[2] == a[2] || q.Can("icc")) && (old[10] == a[10] || (old[10] != "Архив" && a[10] != "Архив") || q.Can("archive"))
 }
+
+// Action sets transaction-local app.action and app.batch on q.Tx so database
+// audit triggers record the operation type and import batch. Panics on error.
 func Action(q *core.Req, action, batch string) {
 	_, e := q.Tx.Exec("SELECT set_config('app.action',$1,true),set_config('app.batch',$2,true)", action, batch)
 	core.Check(e)
 }
 
-// Apply all changes in one transaction. Optimistic checks include every row.
+// Write applies all card inserts (ID == 0) and optimistic-concurrency updates
+// in the caller's transaction q.Tx. It records audit context via Action,
+// stages rows in a temporary table, upserts referenced catalog and physical_sims
+// values, and updates only non-removed rows matching ID, version, and
+// department scope. Panics with 409 if any row changed concurrently, or via
+// core.Check on database errors.
 func Write(q *core.Req, cards []Card, action, batch string) {
 	Action(q, action, batch)
 	_, e := q.Tx.Exec("CREATE TEMP TABLE pending ON COMMIT DROP AS SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(\"ID\" bigint,\"Version\" bigint,\"V\" text[])", core.JSONStr(cards))
@@ -128,6 +150,10 @@ func Write(q *core.Req, cards []Card, action, batch string) {
 		panic(core.Problem{Code: 409, Msg: "Карточки изменились. Обновите список, изменения не сохранены."})
 	}
 }
+
+// existing loads the current values of c within q.Tx, requiring a non-removed
+// row with matching version and department scope. Panics with 409 when the
+// card is missing or was concurrently modified.
 func existing(q *core.Req, c Card) Row {
 	var a []string
 	e := q.Tx.QueryRow("SELECT vals FROM phone_numbers WHERE id=$1 AND version=$2 AND NOT removed AND ($3='' OR dept=$3)", c.ID, c.Version, q.Dept).Scan(pq.Array(&a))
@@ -136,6 +162,10 @@ func existing(q *core.Req, c Card) Row {
 	}
 	return Row(a)
 }
+
+// Save handles POST /api/cards (create, ID must be 0) and PUT /api/cards
+// (optimistic update). It cleans and validates the card, checks Allowed, and
+// commits the write in a transaction before responding with {}.
 func Save(q *core.Req) {
 	var c Card
 	q.Body(&c)
@@ -157,6 +187,11 @@ func Save(q *core.Req) {
 	q.Commit()
 	q.Send(core.M{})
 }
+
+// Bulk handles POST /api/bulk: requires the "edit" right, updates one field
+// (other than phone or ICC) on 1..500 cards after checking each row's version
+// and permissions inside a transaction, and commits with action
+// "Массовое изменение".
 func Bulk(q *core.Req) {
 	var a struct {
 		Cards []Card
@@ -200,15 +235,25 @@ type Search struct {
 	Page, Size int
 }
 
+// like escapes backslashes, percent signs, and underscores for SQL LIKE/ILIKE.
 func like(s string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(s)
 }
+
+// column maps a card field index to its database column name, panicking with
+// a 400 Problem ("Неизвестный столбец") for out-of-range indices.
 func column(j int) string {
 	if j < 0 || j >= len(cols) {
 		core.Fail("Неизвестный столбец")
 	}
 	return cols[j]
 }
+
+// criteria builds the parameterized WHERE and ORDER BY clauses (plus args) for
+// Search within the actor's department scope. It excludes removed rows, limits
+// filters to 25 and sort keys to 13, sorts IPs numerically via inet, and always
+// appends id DESC. Panics with 400 on unknown columns, unknown operators, or
+// too many conditions.
 func criteria(q *core.Req, s Search) (string, string, []any) {
 	var where = []string{"NOT removed"}
 	var args []any
@@ -271,6 +316,11 @@ func criteria(q *core.Req, s Search) (string, string, []any) {
 	order = append(order, "id DESC")
 	return strings.Join(where, " AND "), strings.Join(order, ","), args
 }
+
+// List handles POST /api/query (export=false) and POST /api/export
+// (export=true). It normalizes pagination (default 50, max 200 per page), runs
+// criteria, and returns {items, total} JSON or, for export (requires "export"
+// right, capped at 100 000 rows and audited), streams an XLSX workbook.
 func List(q *core.Req, export bool) {
 	var s Search
 	q.Body(&s)
@@ -313,6 +363,10 @@ func List(q *core.Req, export bool) {
 	}
 	q.Send(core.M{"items": items, "total": total})
 }
+
+// Summary handles GET /api/summary: returns up to 8 top values each for
+// status, carrier, and tariff within the actor's department scope, plus the 6
+// latest audit events when the actor holds the "audit" right.
 func Summary(q *core.Req) {
 	s := " FROM phone_numbers WHERE NOT removed AND ($1='' OR dept=$1)"
 	g := func(col string) []core.M {
@@ -324,6 +378,10 @@ func Summary(q *core.Req) {
 	}
 	q.Send(m)
 }
+
+// Catalog handles GET /api/catalog (distinct catalog values visible in the
+// actor's department scope) and global-only ("catalog" right) POST/DELETE
+// mutations of catalog entries, which run in a transaction with an audit entry.
 func Catalog(q *core.Req) {
 	if q.R.Method == "GET" {
 		m := core.M{}
@@ -360,6 +418,11 @@ func Catalog(q *core.Req) {
 	q.Commit()
 	q.Send(core.M{})
 }
+
+// History handles GET /api/history?id=...: verifies the card exists in the
+// actor's department scope, and returns SIM assignment history plus, for
+// actors with the "audit" right, audit events (previous values hidden when
+// outside the department scope).
 func History(q *core.Req) {
 	id, e := strconv.ParseInt(q.R.URL.Query().Get("id"), 10, 64)
 	if e != nil {
@@ -374,6 +437,10 @@ func History(q *core.Req) {
 	}
 	q.Send(m)
 }
+
+// AuditList handles GET /api/audit (requires "audit" right): returns up to 51
+// audit entries for the actor's department scope, optionally filtered by
+// substring q, with out-of-scope previous values masked.
 func AuditList(q *core.Req) {
 	core.Require(q.Can("audit"))
 	p, _ := strconv.Atoi(q.R.URL.Query().Get("page"))
@@ -382,6 +449,10 @@ func AuditList(q *core.Req) {
 	}
 	q.Send(core.Query("SELECT id,at,actor,ip,action,detail,previous,current_vals,batch FROM (SELECT id,at,actor,ip,action,detail,dept,CASE WHEN $1='' OR previous[12]=$1 THEN previous END AS previous,current_vals,batch FROM audit_log) scoped WHERE ($1='' OR dept=$1) AND ($2='%%' OR concat_ws(' ',actor,ip,action,detail,previous,current_vals) ILIKE $2) ORDER BY id DESC LIMIT 51 OFFSET $3", q.Dept, "%"+like(q.R.URL.Query().Get("q"))+"%", p*50))
 }
+
+// Values handles GET /api/values?col=...&q=...: returns up to 200 distinct
+// values of card column col within the actor's department scope matching q
+// case-insensitively.
 func Values(q *core.Req) {
 	j, e := strconv.Atoi(q.R.URL.Query().Get("col"))
 	if e != nil {

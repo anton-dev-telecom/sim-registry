@@ -20,6 +20,9 @@ import (
 //go:embed all:ui/dist migrations docs/openapi.yaml
 var assets embed.FS
 
+// loadConfig changes the working directory to the executable's directory and
+// loads settings from sim.conf (or SIM_CONFIG) into the process environment.
+// It terminates via core.Check or core.Fail if the directory or config is invalid.
 func loadConfig() {
 	if len(os.Args) > 0 {
 		exe, e := os.Executable()
@@ -31,6 +34,11 @@ func loadConfig() {
 	}
 }
 
+// main recovers fatal panics (logging and exiting with code 1), loads
+// configuration, and dispatches either to the Windows service runner or to CLI
+// subcommands (migrate, init, from-v2, backup, audit-restore). Without
+// arguments it starts the HTTP server and blocks until SIGINT or SIGTERM
+// triggers graceful shutdown.
 func main() {
 	defer func() {
 		if e := recover(); e != nil {

@@ -13,6 +13,10 @@ import (
 
 type runner struct{}
 
+// Execute implements svc.Handler for the Windows Service Control Manager.
+// It starts server.Serve in a goroutine, reports SCM status transitions, and
+// cancels the server context on Stop or Shutdown. The returned uint32 is the
+// process exit code (1 if the server terminated with an error).
 func (runner) Execute(_ []string, in <-chan svc.ChangeRequest, out chan<- svc.Status) (bool, uint32) {
 	out <- svc.Status{State: svc.StartPending}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -39,6 +43,11 @@ func (runner) Execute(_ []string, in <-chan svc.ChangeRequest, out chan<- svc.St
 		}
 	}
 }
+
+// service detects whether the process was started by the Windows Service
+// Control Manager. When running as a service it appends logs to service.log
+// (mode 0600) and blocks in svc.Run until the service stops, returning true.
+// When run interactively it returns false so main continues normally.
 func service() bool {
 	b, e := svc.IsWindowsService()
 	core.Check(e)

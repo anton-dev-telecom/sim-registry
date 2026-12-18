@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// Env returns the value of environment variable k, or d when k is unset or empty.
 func Env(k, d string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -14,6 +15,8 @@ func Env(k, d string) string {
 	return d
 }
 
+// Num parses environment variable k as a positive integer, returning d when k
+// is unset, not an integer, or less than 1.
 func Num(k string, d int) int {
 	i, e := strconv.Atoi(os.Getenv(k))
 	if e != nil || i < 1 {
@@ -22,6 +25,10 @@ func Num(k string, d int) int {
 	return i
 }
 
+// Load reads KEY=VALUE settings from SIM_CONFIG (default "sim.conf") and
+// exports them to the process environment without overriding existing
+// variables. A missing file is ignored; UTF-8 BOM, blank lines, and # comments
+// are skipped. Returns an error for unreadable files or lines without '='.
 func Load() error {
 	b, e := os.ReadFile(Env("SIM_CONFIG", "sim.conf"))
 	if os.IsNotExist(e) {

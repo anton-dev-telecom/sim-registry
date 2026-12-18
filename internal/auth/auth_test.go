@@ -14,6 +14,8 @@ import (
 	"registry3/internal/core"
 )
 
+// TestDigestAndPassword covers SHA-256 token hashing and Argon2id password
+// verification, including wrong passwords and malformed hashes.
 func TestDigestAndPassword(t *testing.T) {
 	if got := digest("abc"); len(got) != 64 {
 		t.Fatalf("digest length = %d", len(got))
@@ -30,6 +32,7 @@ func TestDigestAndPassword(t *testing.T) {
 	}
 }
 
+// TestBcryptVerify checks verification of legacy bcrypt hashes.
 func TestBcryptVerify(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
 	if err != nil {
@@ -43,6 +46,7 @@ func TestBcryptVerify(t *testing.T) {
 	}
 }
 
+// TestNewPass verifies password hashing and the 400 panic for short passwords.
 func TestNewPass(t *testing.T) {
 	t.Setenv("PASS_MIN", "4")
 	hash := newPass("longenough")
@@ -58,6 +62,7 @@ func TestNewPass(t *testing.T) {
 	newPass("abc")
 }
 
+// currentCode computes the TOTP code for secret at the current 30-second step.
 func currentCode(secret string) string {
 	k, _ := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
 	b := make([]byte, 8)
@@ -69,6 +74,8 @@ func currentCode(secret string) string {
 	return fmt.Sprintf("%06d", n%1000000)
 }
 
+// TestOTPStep checks acceptance of the current TOTP code and rejection of
+// malformed codes and secrets.
 func TestOTPStep(t *testing.T) {
 	secret := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString([]byte("12345678901234567890"))
 	code := currentCode(secret)
@@ -87,6 +94,7 @@ func TestOTPStep(t *testing.T) {
 	}
 }
 
+// TestThrottle checks LOGIN_LIMIT enforcement (429) and counter reset on success.
 func TestThrottle(t *testing.T) {
 	t.Setenv("LOGIN_LIMIT", "2")
 	limiter.Lock()
@@ -113,6 +121,8 @@ func TestThrottle(t *testing.T) {
 	throttle("key", false)
 }
 
+// TestDirectoryBindValidation checks rejection of non-LDAPS URLs, invalid
+// login characters, and empty passwords.
 func TestDirectoryBindValidation(t *testing.T) {
 	t.Setenv("LDAP_URL", "ldap://example.test")
 	if directoryBind("user", "pass") {

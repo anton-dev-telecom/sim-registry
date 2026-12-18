@@ -28,16 +28,28 @@ import (
 	"registry3/internal/core"
 )
 
+// digest returns the lowercase hex-encoded SHA-256 sum of s.
 func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+
+// password derives an Argon2id hash of s with the given salt, formatted as
+// "a2$<salt>$<base64>".
 func password(s, salt string) string {
 	return "a2$" + salt + "$" + base64.RawStdEncoding.EncodeToString(argon2.IDKey([]byte(s), []byte(salt), 3, 64*1024, 2, 32))
 }
+
+// newPass validates password policy (at least PASS_MIN runes, default 12, and
+// at most 256 bytes), panicking with a 400 Problem on violation, and returns
+// a freshly salted Argon2id hash.
 func newPass(s string) string {
 	if len([]rune(s)) < config.Num("PASS_MIN", 12) || len(s) > 256 {
 		core.Fail(fmt.Sprintf("Пароль от %d символов до 256 байт", config.Num("PASS_MIN", 12)))
 	}
 	return password(s, rand.Text())
 }
+
+// Bootstrap creates the initial "admin" account with role "Администратор" when
+// the staff table is empty. It requires INIT_PASSWORD (panics with 400 if
+// empty), logs a reminder to unset it, and does nothing when staff exist.
 func Bootstrap() {
 	var exists bool
 	core.Check(core.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM staff)").Scan(&exists))
@@ -52,6 +64,10 @@ func Bootstrap() {
 	core.Check(e)
 	log.Print("Создан admin. Удалите INIT_PASSWORD из настроек.")
 }
+
+// verify checks pass against a stored hash in constant time. Legacy bcrypt
+// ("$2...") and Argon2id ("a2$...") hashes are supported; malformed hashes
+// return false.
 func verify(pass, hash string) bool {
 	if strings.HasPrefix(hash, "$2") {
 		return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pass)) == nil
@@ -62,6 +78,10 @@ func verify(pass, hash string) bool {
 	}
 	return subtle.ConstantTimeCompare([]byte(hash), []byte(password(pass, a[1]))) == 1
 }
+
+// otpStep validates a 6-digit TOTP code against a base32 secret (20-byte key)
+// across the current and adjacent 30-second windows (±1 step) and returns the
+// matching Unix time step, or -1 when the code or secret is invalid.
 func otpStep(secret, code string) int64 {
 	if len(code) != 6 {
 		return -1
@@ -84,6 +104,10 @@ func otpStep(secret, code string) int64 {
 	}
 	return -1
 }
+
+// directoryBind authenticates login n with password p against LDAP_URL over
+// LDAPS using n+LDAP_SUFFIX. Plain ldap:// URLs, empty passwords, logins with
+// characters outside [a-z0-9._-], and bind errors return false.
 func directoryBind(n, p string) bool {
 	u := os.Getenv("LDAP_URL")
 	if !strings.HasPrefix(u, "ldaps://") || p == "" || !regexp.MustCompile("^[a-z0-9._-]+$").MatchString(n) {
@@ -107,6 +131,9 @@ var attempts = map[string]attempt{}
 var limiter sync.Mutex
 var hashSlots = make(chan struct{}, 4)
 
+// throttle records a failed attempt for key k or clears its counter when ok
+// is true. Failed attempts expire after 10 minutes; exceeding LOGIN_LIMIT
+// (default 8) panics with a 429 Problem. Safe for concurrent use.
 func throttle(k string, ok bool) {
 	limiter.Lock()
 	defer limiter.Unlock()
@@ -130,6 +157,14 @@ func throttle(k string, ok bool) {
 	a.n++
 	attempts[k] = a
 }
+
+// Login handles POST /api/login. It enforces per-IP/login throttling and a
+// global hash concurrency limit (429), verifies local or LDAP credentials and
+// TOTP (returning {"challenge": true} when a second factor is required), then
+// in a transaction locks the staff row, prevents TOTP replay via last_otp,
+// upgrades legacy bcrypt hashes to Argon2id, creates a session, audits the
+// login, and sets the HttpOnly SameSite=Strict sim3 cookie. Failed attempts
+// are audited and panic with 401.
 func Login(q *core.Req) {
 	var a struct{ Login, Password, Code string }
 	q.Body(&a)
@@ -202,6 +237,9 @@ func Login(q *core.Req) {
 
 const Live = "seen>now()-interval '30 min' AND created>now()-interval '12 hours'"
 
+// Auth resolves the sim3 session cookie into q.Actor, updates sessions.seen
+// for live sessions, and sets q.Min from PASS_MIN. Panics with 401
+// ("Сеанс завершён") when the session is missing or expired.
 func Auth(q *core.Req) {
 	q.Min = config.Num("PASS_MIN", 12)
 	e := core.DB.QueryRow("WITH s AS (UPDATE sessions SET seen=now() WHERE token=$1 AND "+Live+" RETURNING login) SELECT u.login,u.role,u.dept,r.rights,u.otp<>'' FROM s JOIN staff u USING(login) JOIN roles r ON r.name=u.role WHERE u.enabled", q.Token()).Scan(&q.Login, &q.Role, &q.Dept, pq.Array(&q.Rights), &q.OTP)
@@ -210,6 +248,9 @@ func Auth(q *core.Req) {
 	}
 	core.Check(e)
 }
+
+// Logout deletes the current session, writes an audit entry, expires the sim3
+// cookie, and responds with an empty JSON object.
 func Logout(q *core.Req) {
 	_, e := core.DB.Exec("DELETE FROM sessions WHERE token=$1", q.Token())
 	core.Check(e)
@@ -217,6 +258,11 @@ func Logout(q *core.Req) {
 	http.SetCookie(q.W, &http.Cookie{Name: "sim3", MaxAge: -1, Path: "/", HttpOnly: true})
 	q.Send(core.M{})
 }
+
+// OTP enables or disables TOTP for the current user after throttling and
+// verifying the account password (or LDAP bind) and a valid TOTP code. Inside
+// a transaction it performs an optimistic staff update, revokes all other
+// sessions, and audits the change; concurrent modifications fail with 400.
 func OTP(q *core.Req) {
 	var a struct{ Code, Secret, Password string }
 	q.Body(&a)
@@ -247,6 +293,12 @@ func OTP(q *core.Req) {
 	q.Commit()
 	q.Send(core.M{})
 }
+
+// Admin handles global-only (users right, no department scope) administration:
+// GET admin returns users, roles, live sessions, and LDAP status; PUT roles,
+// PUT users, and DELETE sessions apply role, account, or session mutations in
+// a transaction with audit logging. Account edits serialize on an advisory
+// lock, revoke active sessions, and refuse to remove the last enabled admin.
 func Admin(q *core.Req, route string) {
 	q.Global("users")
 	if route == "GET admin" {
@@ -329,6 +381,10 @@ func Admin(q *core.Req, route string) {
 	q.Send(core.M{})
 }
 
+// ChangePassword changes the local password after throttling and verifying the
+// current password and TOTP code. LDAP-managed accounts and unchanged
+// passwords are rejected. In a transaction it updates the hash optimistically,
+// revokes other sessions, and audits the change.
 func ChangePassword(q *core.Req) {
 	var input struct{ Current, Password, Code string }
 	q.Body(&input)

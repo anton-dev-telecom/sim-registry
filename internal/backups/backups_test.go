@@ -8,6 +8,8 @@ import (
 	"registry3/internal/core"
 )
 
+// unsetEnv removes key from the environment and restores its previous value
+// (or absence) during test cleanup.
 func unsetEnv(t *testing.T, key string) {
 	t.Helper()
 	old, ok := os.LookupEnv(key)
@@ -23,6 +25,7 @@ func unsetEnv(t *testing.T, key string) {
 	})
 }
 
+// TestBackupDir checks the default and BACKUP_DIR override.
 func TestBackupDir(t *testing.T) {
 	unsetEnv(t, "BACKUP_DIR")
 	if got := backupDir(); got != "backups" {
@@ -34,6 +37,7 @@ func TestBackupDir(t *testing.T) {
 	}
 }
 
+// TestMakeBackupAlreadyRunning verifies a 400 Problem when the backup lock is held.
 func TestMakeBackupAlreadyRunning(t *testing.T) {
 	backupLock.Lock()
 	defer backupLock.Unlock()
@@ -47,6 +51,7 @@ func TestMakeBackupAlreadyRunning(t *testing.T) {
 	}
 }
 
+// TestMakeBackupFailure verifies the user-facing 400 Problem when pg_dump fails.
 func TestMakeBackupFailure(t *testing.T) {
 	t.Setenv("BACKUP_DIR", t.TempDir())
 	t.Setenv("PG_DUMP", "false")
@@ -60,6 +65,8 @@ func TestMakeBackupFailure(t *testing.T) {
 	}
 }
 
+// TestScheduleStopsOnCancel verifies that Schedule returns promptly for a
+// cancelled context.
 func TestScheduleStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -2,6 +2,7 @@ package cards
 
 import "testing"
 
+// TestValidation checks strict 10-digit phone and IPv4 validation rules.
 func TestValidation(t *testing.T) {
 	for _, phone := range []string{"123456789", "12345678901", "81234567890", "+71234567890", " 0123456789", "0123456789 ", "12345-6789", "123456789a", "", "0123456789\n"} {
 		if validate(Row{1: phone}) == "" {
@@ -20,6 +21,8 @@ func TestValidation(t *testing.T) {
 	}
 }
 
+// TestImportIPv4 checks zero-padded octet normalization and pass-through of
+// malformed values.
 func TestImportIPv4(t *testing.T) {
 	for in, want := range map[string]string{
 		"010.000.008.009": "10.0.8.9", "0000.000.000.000": "0.0.0.0", "001.1.0.255": "1.1.0.255",

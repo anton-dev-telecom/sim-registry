@@ -15,6 +15,10 @@ type Issue struct {
 	V      Row
 }
 
+// Excel streams an XLSX workbook ("SIM" sheet) to q.W as an attachment named
+// <name>.xlsx. When issues is non-nil, two extra columns ("Строка Excel",
+// "Причина") are appended for import error or duplicate reports. Panics via
+// core.Check on workbook or write errors.
 func Excel(q *core.Req, name string, list []Card, issues []Issue) {
 	f := excelize.NewFile()
 	defer f.Close()

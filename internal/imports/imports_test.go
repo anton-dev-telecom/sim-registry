@@ -8,6 +8,8 @@ import (
 	"registry3/internal/core"
 )
 
+// mustProblem runs fn, fails the test unless it panics with a non-zero
+// core.Problem, and returns that Problem.
 func mustProblem(t *testing.T, fn func()) core.Problem {
 	t.Helper()
 	var p core.Problem
@@ -21,6 +23,8 @@ func mustProblem(t *testing.T, fn func()) core.Problem {
 	return p
 }
 
+// TestImportRequiresRights verifies 403 responses for import endpoints when
+// the actor lacks the "import" right.
 func TestImportRequiresRights(t *testing.T) {
 	q := &core.Req{R: httptest.NewRequest("POST", "/api/preview", nil), W: httptest.NewRecorder()}
 	if p := mustProblem(t, func() { Preview(q) }); p.Code != 403 {
@@ -41,6 +45,8 @@ func TestImportRequiresRights(t *testing.T) {
 	}
 }
 
+// TestUndoRequiresRights verifies that Undo requires global access (403 for
+// department-scoped actors even with wildcard rights).
 func TestUndoRequiresRights(t *testing.T) {
 	q := &core.Req{R: httptest.NewRequest("POST", "/api/undo", nil), W: httptest.NewRecorder()}
 	if p := mustProblem(t, func() { Undo(q) }); p.Code != 403 {
