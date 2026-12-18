@@ -2,11 +2,9 @@ import React, {
   useState as state,
   useEffect as effect,
   useRef as ref,
-  useCallback,
   FormEvent,
 } from "react";
 import {
-  CardSim,
   Table2,
   FileSpreadsheet,
   History,
@@ -31,9 +29,6 @@ import {
   Undo2,
   Upload,
   Menu,
-  Signal,
-  PauseCircle,
-  Archive,
   Boxes,
   KeyRound,
   CloudUpload,
@@ -47,7 +42,6 @@ import type {
   ValueOption,
 } from "./domain/types";
 import {
-  colors,
   fields,
   modes,
   order,
@@ -77,9 +71,7 @@ import {
   undoImport,
 } from "./api/imports";
 import { deleteSession, getAdmin, saveRole, saveUser } from "./api/admin";
-import { listAudit } from "./api/audit";
 import { createBackup, getSystem } from "./api/system";
-import { getSummary } from "./api/dashboard";
 import {
   PAGES,
   pageTitle,
@@ -91,11 +83,13 @@ import { Do } from "./components/Do";
 import { Empty } from "./components/Empty";
 import { Title } from "./components/Title";
 import { Pager } from "./components/Pager";
-import { date, EventsTable } from "./components/EventsTable";
+import { EventsTable } from "./components/EventsTable";
+import { date, fmt } from "./utils/format";
 import { LoginPage } from "./auth/LoginPage";
 import { PasswordDialog } from "./auth/PasswordDialog";
 import { OtpDialog } from "./auth/OtpDialog";
-const fmt = (n: number) => n.toLocaleString("ru-RU");
+import { HomePage } from "./pages/HomePage";
+import { AuditPage } from "./pages/AuditPage";
 export function App() {
   return (
     <ToastProvider>
@@ -219,7 +213,7 @@ function AppContent() {
             </div>
             <section key={page}>
               {page === "home" ? (
-                <Home go={go} />
+                <HomePage go={go} />
               ) : page === "registry" ? (
                 <Registry initial={filter} go={go} />
               ) : page === "import" ? (
@@ -229,7 +223,7 @@ function AppContent() {
               ) : page === "users" ? (
                 <Admin />
               ) : page === "audit" ? (
-                <Audit />
+                <AuditPage />
               ) : (
                 <System />
               )}
@@ -239,190 +233,6 @@ function AppContent() {
           {otp && <OtpDialog close={() => O(false)} />}
         </div>
       )}
-    </>
-  );
-}
-function Home({ go }: { go: Go }) {
-  const { reportError } = useToast();
-  const [rev, R] = state(0),
-    d = useData(getSummary, rev, reportError);
-  if (!d) return <Empty t="Загрузка обзора…" />;
-  const count = (s: string) => d.status.find((r: D) => r.label === s)?.n || 0,
-    total = d.status.reduce((a: number, r: D) => a + r.n, 0);
-  const cards = [
-    ["Все номера", total, CardSim],
-    ["Активные", count(states[0]), Signal],
-    ["Заблокированы", count(states[1]), PauseCircle],
-    ["В резерве", count(states[2]), Boxes],
-    ["В архиве", count(states[3]), Archive],
-  ] as const;
-  return (
-    <>
-      <Title text="Обзор реестра">
-        <button onClick={() => R(rev + 1)}>
-          <RefreshCw />
-          Обновить
-        </button>
-        <button className="primary" onClick={() => go("registry")}>
-          Открыть реестр <ChevronRight />
-        </button>
-      </Title>
-      <div className="metrics">
-        {cards.map(([name, n, Icon], i) => (
-          <button
-            key={i}
-            onClick={() =>
-              go(
-                "registry",
-                i ? { col: 10, op: "eq", value: states[i - 1] } : null,
-              )
-            }
-          >
-            <span>
-              <Icon />
-              {name}
-            </span>
-            <b>{fmt(n)}</b>
-          </button>
-        ))}
-      </div>
-      <div className="split">
-        {[d.carriers, d.tariffs].map((rows: D[], k) => (
-          <article key={k}>
-            <h2>{k ? "Тарифы" : "Операторы"}</h2>
-            {!rows.length ? (
-              <Empty t="Добавьте SIM-карты в реестр" />
-            ) : (
-              <div className="distribution">
-                {!k && (
-                  <div className="donut">
-                    <svg viewBox="0 0 42 42">
-                      <circle
-                        cx="21"
-                        cy="21"
-                        r="16"
-                        stroke="var(--line)"
-                        strokeWidth="6"
-                        fill="none"
-                      />
-                      {rows.map((r, i) => (
-                        <circle
-                          key={i}
-                          cx="21"
-                          cy="21"
-                          r="16"
-                          fill="none"
-                          strokeWidth="6"
-                          stroke={colors[i]}
-                          pathLength="100"
-                          strokeDasharray={
-                            Math.max(0, (100 * r.n) / total - 0.55) + " 100"
-                          }
-                          strokeDashoffset={
-                            (-100 *
-                              rows.slice(0, i).reduce((a, r) => a + r.n, 0)) /
-                            total
-                          }
-                        />
-                      ))}
-                    </svg>
-                    <b>
-                      {fmt(total)}
-                      <small>номеров</small>
-                    </b>
-                  </div>
-                )}
-                <div className="grow">
-                  {rows.map((r, i) => (
-                    <button
-                      key={i}
-                      className="bar"
-                      onClick={() =>
-                        go("registry", {
-                          col: k ? 5 : 4,
-                          op: r.label ? "eq" : "empty",
-                          value: r.label,
-                        })
-                      }
-                    >
-                      <span>
-                        {!k && <i style={{ background: colors[i] }} />}
-                        {r.label || "Не указано"}
-                      </span>
-                      <strong>{fmt(r.n)}</strong>
-                      {!!k && (
-                        <div>
-                          <div
-                            style={{ width: (100 * r.n) / rows[0].n + "%" }}
-                          />
-                        </div>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
-      {d.events && (
-        <article>
-          <div className="line">
-            <h2>Последние действия</h2>
-            <span className="grow" />
-            <button className="flat" onClick={() => go("audit")}>
-              Весь журнал <ChevronRight />
-            </button>
-          </div>
-          <EventsTable rows={d.events} />
-        </article>
-      )}
-    </>
-  );
-}
-function Audit() {
-  const { reportError } = useToast();
-  const [p, P] = state(0),
-    [t, T] = state(""),
-    [term, S] = state(""),
-    [rev, R] = state(0);
-  const loadAudit = useCallback(() => listAudit(p, term), [p, term]);
-  const data = useData(loadAudit, rev, reportError);
-  return (
-    <>
-      <Title text="Журнал действий">
-        <button onClick={() => R(rev + 1)}>
-          <RefreshCw />
-          Обновить
-        </button>
-      </Title>
-      <article>
-        <form
-          className="line"
-          onSubmit={(e) => {
-            e.preventDefault();
-            P(0);
-            S(t);
-          }}
-        >
-          <input
-            className="grow"
-            value={t}
-            onChange={(e) => T(e.target.value)}
-            placeholder="Логин, номер, IP или действие"
-          />
-          <button>
-            <Search />
-            Найти
-          </button>
-        </form>
-        {data && (
-          <>
-            <EventsTable rows={data.slice(0, 50)} />
-            <Pager p={p} set={P} last={data.length <= 50} />
-          </>
-        )}
-      </article>
     </>
   );
 }

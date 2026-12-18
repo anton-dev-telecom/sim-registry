@@ -1,11 +1,6 @@
 import type { D } from "../domain/types";
 import { fields } from "../domain/card";
-
-export const date = (v: string) =>
-  new Date(v).toLocaleString("ru-RU", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
+import { date } from "../utils/format";
 
 export function EventsTable({ rows }: { rows: D[] }) {
   return (
