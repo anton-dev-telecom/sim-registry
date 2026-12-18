@@ -2,6 +2,7 @@ import React, {
   useState as state,
   useEffect as effect,
   useRef as ref,
+  useCallback,
   ReactNode,
   FormEvent,
 } from "react";
@@ -46,39 +47,53 @@ import {
   FileCheck2,
   AlertCircle,
 } from "lucide-react";
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type D = Record<string, any>;
-type Card = { ID: number; Version: number; V: string[] };
-type Go = (page: number, filter?: D | null) => void;
-const fields = [
-  "Назначение",
-  "№ телефона",
-  "ICC",
-  "IP-адрес",
-  "Оператор",
-  "Тариф",
-  "Место установки",
-  "Документооборот",
-  "Примечание",
-  "ПЭУ",
-  "Статус",
-  "Подразделение",
-  "Устройство",
-];
-const order = [1, 10, 4, 5, 3, 2, 11, 6, 12, 0, 9, 7, 8];
-const states = ["Активна", "Блокировка", "Резерв", "Архив"];
-const sets = [4, 5, 11, 6, 12];
-const perms: D = {
-  create: "Добавление номеров",
-  edit: "Изменение данных",
-  icc: "Замена ICC",
-  archive: "Архивирование",
-  import: "Загрузка Excel",
-  export: "Выгрузка Excel",
-  audit: "Журнал действий",
-  catalog: "Справочники",
-  backup: "Резервирование и откат",
-};
+import { useData } from "./hooks/useData";
+import type {
+  CardHistory,
+  D,
+  Go,
+  ValueOption,
+} from "./domain/types";
+import {
+  colors,
+  fields,
+  modes,
+  order,
+  sets,
+  states,
+  type Card,
+  type CardsPage,
+} from "./domain/card";
+import { perms } from "./domain/permissions";
+import { setUnauthorizedHandler } from "./api/client";
+import {
+  changePassword,
+  getMe,
+  login,
+  logout,
+  saveOtp,
+} from "./api/auth";
+import {
+  bulkEdit,
+  exportCards,
+  getHistory,
+  getValues,
+  queryCards,
+  saveCard,
+} from "./api/cards";
+import { addCatalogItem, deleteCatalogItem, getCatalog } from "./api/catalog";
+import {
+  applyImport,
+  downloadReport,
+  getBatches,
+  previewHeaders,
+  previewImport,
+  undoImport,
+} from "./api/imports";
+import { deleteSession, getAdmin, saveRole, saveUser } from "./api/admin";
+import { listAudit } from "./api/audit";
+import { createBackup, getSystem } from "./api/system";
+import { getSummary } from "./api/dashboard";
 const pages = [
   "Обзор",
   "Реестр SIM-карт",
@@ -112,29 +127,6 @@ function can(k: string) {
 function globalRight(k: string) {
   return !me.Dept && can(k);
 }
-async function api(url: string, body?: unknown, method?: string) {
-  const r = await fetch("/api/" + url, {
-    method: method || (body ? "POST" : "GET"),
-    headers:
-      body && !(body instanceof FormData)
-        ? { "X-Registry": "3", "Content-Type": "application/json" }
-        : { "X-Registry": "3" },
-    body: body instanceof FormData ? body : JSON.stringify(body),
-  });
-  if (!r.ok) {
-    if (r.status === 401 && url !== "login") expire();
-    throw Error(await r.text());
-  }
-  if (r.headers.get("Content-Disposition")) {
-    const link = document.createElement("a");
-    link.download = r.headers.get("Content-Disposition")!.split("filename=")[1];
-    link.href = URL.createObjectURL(await r.blob());
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    return;
-  }
-  return r.json();
-}
 function error(e: unknown) {
   const message = e instanceof Error ? e.message : "";
   if (document.querySelector("dialog[open]")) {
@@ -142,21 +134,6 @@ function error(e: unknown) {
     return;
   }
   notify(message || "Нет подключения к серверу", true);
-}
-function useData(path: string, revision: number = 0) {
-  const [data, set] = state<D | null>(null);
-  effect(() => {
-    let alive = true;
-    api(path)
-      .then((x) => {
-        if (alive) set(x);
-      })
-      .catch(error);
-    return () => {
-      alive = false;
-    };
-  }, [path, revision]);
-  return data;
 }
 function Dialog(p: {
   title: string;
@@ -229,10 +206,7 @@ function Login({ reload }: { reload: () => void }) {
     e.preventDefault();
     wait(true);
     try {
-      const d = await api(
-        "login",
-        Object.fromEntries(new FormData(e.currentTarget)),
-      );
+      const d = await login(e.currentTarget);
       if (d.challenge) set(true);
       else reload();
     } catch (e) {
@@ -315,7 +289,7 @@ function OTP({ close }: { close: () => void }) {
       <Do
         primary
         task={async () => {
-          await api("otp", { secret, code, password });
+          await saveOtp({ secret, code, password });
           me.OTP = !me.OTP;
           close();
           notify("Настройки обновлены");
@@ -348,7 +322,7 @@ function Password({ close }: { close: () => void }) {
         <Do
           primary
           task={async () => {
-            await api("password", Object.fromEntries(new FormData(f.current!)));
+            await changePassword(f.current!);
             close();
             notify("Пароль изменён");
           }}
@@ -382,9 +356,11 @@ export function App() {
       W(false);
       F(null);
     };
+    setUnauthorizedHandler(expire);
+    return () => setUnauthorizedHandler(null);
   }, []);
   function reload() {
-    api("me")
+    getMe()
       .then((d) => {
         me = d;
         U(d);
@@ -458,7 +434,7 @@ export function App() {
                 Защита входа
               </button>
               <button
-                onClick={() => api("logout", {}).then(expire).catch(error)}
+                onClick={() => logout().then(expire).catch(error)}
               >
                 <LogOut />
                 Выйти
@@ -536,19 +512,9 @@ function Title({ text, children }: { text: string; children?: ReactNode }) {
 function Empty({ t = "Здесь пока нет записей" }: { t?: string }) {
   return <div className="empty">{t}</div>;
 }
-const colors = [
-  "#247361",
-  "#4c7fde",
-  "#da963b",
-  "#7261bc",
-  "#3fa7b4",
-  "#d96b54",
-  "#96af62",
-  "#6b7b90",
-];
 function Home({ go }: { go: Go }) {
   const [rev, R] = state(0),
-    d = useData("summary", rev);
+    d = useData(getSummary, rev, error);
   if (!d) return <Empty t="Загрузка обзора…" />;
   const count = (s: string) => d.status.find((r: D) => r.label === s)?.n || 0,
     total = d.status.reduce((a: number, r: D) => a + r.n, 0);
@@ -731,10 +697,8 @@ function Audit() {
     [t, T] = state(""),
     [term, S] = state(""),
     [rev, R] = state(0);
-  const data = useData(
-    "audit?page=" + p + "&q=" + encodeURIComponent(term),
-    rev,
-  );
+  const loadAudit = useCallback(() => listAudit(p, term), [p, term]);
+  const data = useData(loadAudit, rev, error);
   return (
     <>
       <Title text="Журнал действий">
@@ -859,7 +823,7 @@ function Edit({
   cat: D | null;
 }) {
   const [v, V] = state([...card.V]),
-    [hist, H] = state<D>(),
+    [hist, H] = state<CardHistory>(),
     [busy, B] = state(false),
     write = card.ID ? can("edit") : can("create");
   async function submit(e: FormEvent) {
@@ -867,7 +831,7 @@ function Edit({
     if (!write) return;
     B(true);
     try {
-      await api("cards", { ...card, V: v }, card.ID ? "PUT" : "POST");
+      await saveCard({ ...card, V: v });
       done();
     } catch (e) {
       error(e);
@@ -900,7 +864,7 @@ function Edit({
           {!!card.ID && (
             <Do
               task={async () =>
-                H(hist ? undefined : await api("history?id=" + card.ID))
+                H(hist ? undefined : await getHistory(card.ID))
               }
             >
               <History />
@@ -930,17 +894,6 @@ function Edit({
     </Dialog>
   );
 }
-const modes: D = {
-  contains: "Содержит",
-  not: "Не содержит",
-  eq: "Равно",
-  neq: "Не равно",
-  start: "Начинается с",
-  end: "Заканчивается на",
-  empty: "Пусто",
-  filled: "Заполнено",
-  list: "Выбрать значения",
-};
 function Choice({
   j,
   old,
@@ -955,12 +908,12 @@ function Choice({
   const [op, S] = state(old?.op || "contains"),
     [v, V] = state(old?.value || ""),
     [values, L] = state<string[]>(old?.values || []),
-    [opts, O] = state<D[]>([]);
+    [opts, O] = state<ValueOption[]>([]);
   effect(() => {
     let active = true;
     const t = setTimeout(() => {
       if (op === "list")
-        api("values?col=" + j + "&q=" + encodeURIComponent(v))
+        getValues(j, v)
           .then((d) => {
             if (active) O(d);
           })
@@ -1057,7 +1010,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
     [page, P] = state(0),
     [filters, F] = state<D[]>(initial ? [initial] : []),
     [sort, S] = state<D[]>([]),
-    [data, D] = state<D>({ total: 0, items: [] }),
+    [data, D] = state<CardsPage>({ total: 0, items: [] }),
     [rev, R] = state(0),
     [modal, M] = state(""),
     [j, J] = state(0),
@@ -1065,7 +1018,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
     [selected, L] = state<Card[]>([]),
     [val, V] = state(""),
     [busy, B] = state(false);
-  const cat = useData("catalog", rev),
+  const cat = useData(getCatalog, rev, error),
     grid = ref<HTMLDivElement>(null);
   effect(() => {
     localStorage.setItem(key, JSON.stringify(conf));
@@ -1079,7 +1032,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
     L([]);
     const timer = setTimeout(
       () =>
-        api("query", body)
+        queryCards(body)
           .then((a) => {
             if (on) {
               D(a);
@@ -1177,7 +1130,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
           </button>
         )}
         {can("export") && (
-          <Do task={() => api("export", body)}>
+          <Do task={() => exportCards(body)}>
             <Download />
             Экспорт
           </Do>
@@ -1478,7 +1431,7 @@ function Registry({ initial, go }: { initial: D | null; go: Go }) {
             primary
             task={async () => {
               if (confirm("Изменить выбранные записи?")) {
-                await api("bulk", { cards: selected, field: j, value: val });
+                await bulkEdit(selected, j, val);
                 done();
               }
             }}
@@ -1498,22 +1451,19 @@ function Import({ go }: { go: Go }) {
     [applied, A] = state(false),
     [rev, S] = state(0),
     [busy, B] = state(false);
-  const history = useData("batches", rev);
+  const history = useData(getBatches, rev, error);
   async function upload(f: File, headers: boolean) {
-    const form = new FormData();
-    form.append("file", f);
-    form.append("mode", mode);
-    if (headers) form.append("stage", "headers");
-    else form.append("mapping", JSON.stringify(meta!.mapping));
     B(true);
     try {
-      const d = await api("preview", form);
+      const d = headers
+        ? await previewHeaders(f, mode)
+        : await previewImport(f, mode, meta!.mapping);
       if (headers) {
         H(d);
         F(f);
       } else {
         R(d);
-        if (d.duplicates) await api("report?id=" + d.id + "&type=duplicates");
+        if (d.duplicates) await downloadReport(d.id, "duplicates");
       }
     } catch (e) {
       error(e);
@@ -1661,9 +1611,7 @@ function Import({ go }: { go: Go }) {
                       !!preview[key] && (
                         <Do
                           key={key}
-                          task={() =>
-                            api("report?id=" + preview.id + "&type=" + key)
-                          }
+                          task={() => downloadReport(preview.id, key)}
                         >
                           <Download />
                           {title} · XLSX
@@ -1712,7 +1660,7 @@ function Import({ go }: { go: Go }) {
                       task={async () => {
                         if (!confirm("Сохранить проверенные строки в базе?"))
                           return;
-                        await api("apply", { id: preview.id });
+                        await applyImport(preview.id);
                         A(true);
                         S(rev + 1);
                         notify("Импорт выполнен");
@@ -1773,7 +1721,7 @@ function Import({ go }: { go: Go }) {
                                 "Отменить загрузку? Новые строки будут исключены, изменённые вернутся к прежним значениям.",
                               )
                             ) {
-                              await api("undo", { id: r.id });
+                              await undoImport(r.id);
                               S(rev + 1);
                               reset();
                               notify("Загрузка отменена");
@@ -1801,9 +1749,14 @@ function Catalog() {
   const [j, J] = state(4),
     [val, V] = state(""),
     [rev, R] = state(0),
-    d = useData("catalog", rev);
-  async function act(name: string, method: string) {
-    await api("catalog", { name, col: j }, method);
+    d = useData(getCatalog, rev, error);
+  async function add() {
+    await addCatalogItem(val, j);
+    V("");
+    R(rev + 1);
+  }
+  async function remove(name: string) {
+    await deleteCatalogItem(name, j);
     V("");
     R(rev + 1);
   }
@@ -1833,7 +1786,7 @@ function Catalog() {
               value={val}
               onChange={(e) => V(e.target.value)}
             />
-            <Do primary task={() => act(val, "POST")}>
+            <Do primary task={add}>
               <Plus />
               Добавить
             </Do>
@@ -1846,7 +1799,7 @@ function Catalog() {
             {globalRight("catalog") && (
               <Do
                 task={() =>
-                  confirm("Удалить из справочника?") && act(r.name, "DELETE")
+                  confirm("Удалить из справочника?") && remove(r.name)
                 }
               >
                 <X />
@@ -1864,8 +1817,8 @@ function Admin() {
     [tab, T] = state(0),
     [u, U] = state<D>(),
     [role, L] = state<D>(),
-    d = useData("admin", rev),
-    cat = useData("catalog", rev);
+    d = useData(getAdmin, rev, error),
+    cat = useData(getCatalog, rev, error);
   function done() {
     U(undefined);
     L(undefined);
@@ -1956,7 +1909,7 @@ function Admin() {
               <Do
                 disabled={r.self}
                 task={async () => {
-                  await api("sessions", { id: r.id }, "DELETE");
+                  await deleteSession(r.id);
                   done();
                 }}
               >
@@ -2039,7 +1992,7 @@ function Admin() {
           <Do
             primary
             task={async () => {
-              await api("users", u, "PUT");
+              await saveUser(u);
               done();
             }}
           >
@@ -2078,7 +2031,7 @@ function Admin() {
           <Do
             primary
             task={async () => {
-              await api("roles", role, "PUT");
+              await saveRole(role);
               done();
             }}
           >
@@ -2091,7 +2044,7 @@ function Admin() {
 }
 function System() {
   const [rev, R] = state(0),
-    d = useData("system", rev);
+    d = useData(getSystem, rev, error);
   return (
     <>
       <Title text="Состояние системы">
@@ -2126,7 +2079,7 @@ function System() {
               <Do
                 primary
                 task={async () => {
-                  await api("backup", {});
+                  await createBackup();
                   R(rev + 1);
                   notify("Копия сохранена на сервере");
                 }}
