@@ -207,6 +207,31 @@ func existing(ctx context.Context, tx *core.TxSession, c Card) (Row, error) {
 	return Row(a), nil
 }
 
+// loadCards загружает карточки по списку ID одним запросом с учётом NOT removed
+// и области подразделения tx.Actor(). Возвращает карты по ID с текущими
+// версиями и строками. Ошибки БД нормализует через core.ToProblem.
+func loadCards(ctx context.Context, tx *core.TxSession, ids []int64) (map[int64]Card, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id,version,vals FROM phone_numbers WHERE id=ANY($1) AND NOT removed AND ($2='' OR dept=$2)", pq.Array(ids), tx.Actor().Dept)
+	if err != nil {
+		return nil, core.ToProblem(err)
+	}
+	defer rows.Close()
+	out := make(map[int64]Card, len(ids))
+	for rows.Next() {
+		var c Card
+		var a []string
+		if err := rows.Scan(&c.ID, &c.Version, pq.Array(&a)); err != nil {
+			return nil, core.ToProblem(err)
+		}
+		c.V = Row(a)
+		out[c.ID] = c
+	}
+	if err := rows.Err(); err != nil {
+		return nil, core.ToProblem(err)
+	}
+	return out, nil
+}
+
 // Save создаёт (update == false, ID должен быть 0) или изменяет (update == true,
 // оптимистичная проверка версии) карточку c. Метод очищает и валидирует
 // карточку через Clean (400), проверяет права через Allowed (403) и в
@@ -244,9 +269,10 @@ func (Service) Save(ctx context.Context, actor core.Actor, c Card, update bool) 
 
 // Bulk изменяет одно поле (кроме телефона и ICC) у 1..500 карточек. Сначала
 // требует право "edit" (403) и проверяет поле и количество карточек (400), затем
-// в одной транзакции для каждой карточки проверяет версию и доступность
-// (existing), очищает и валидирует строку (Clean) и проверяет права (Allowed),
-// после чего записывает все изменения с действием аудита «Массовое изменение».
+// в одной транзакции загружает карточки одним запросом (loadCards), для каждой
+// проверяет наличие, версию и доступность, очищает и валидирует строку (Clean)
+// и проверяет права (Allowed), после чего записывает все изменения с действием
+// аудита «Массовое изменение».
 func (Service) Bulk(ctx context.Context, actor core.Actor, in BulkInput) error {
 	if !Can(actor, "edit") {
 		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
@@ -256,17 +282,25 @@ func (Service) Bulk(ctx context.Context, actor core.Actor, in BulkInput) error {
 	}
 	return core.InTx(ctx, core.DB, actor, func(tx *core.TxSession) error {
 		list := append([]Card(nil), in.Cards...)
+		ids := make([]int64, len(list))
 		for i, c := range list {
-			v, err := existing(ctx, tx, c)
-			if err != nil {
-				return err
+			ids[i] = c.ID
+		}
+		current, err := loadCards(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
+		for i, c := range list {
+			old, ok := current[c.ID]
+			if !ok || old.Version != c.Version {
+				return core.Problem{Code: 409, Msg: "Карточка изменилась или недоступна. Обновите список."}
 			}
-			c.V = v
+			c.V = old.V
 			c.V[in.Field] = in.Value
 			if msg := Clean(&c.V); msg != "" {
 				return core.Problem{Code: 400, Msg: msg}
 			}
-			if !Allowed(actor, c.V, &v) {
+			if !Allowed(actor, c.V, &old.V) {
 				return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 			}
 			list[i] = c

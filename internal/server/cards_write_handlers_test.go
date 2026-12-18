@@ -648,8 +648,8 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 	t.Run("bulk edit updates field with action bulk change", func(t *testing.T) {
 		cfg := &stubDBConfig{
 			queryRowsByMatch: map[string][][]driver.Value{
-				"UPDATE sessions SET seen=now()":             {{"operator", "Оператор", "Запад", "{edit}", false}},
-				"SELECT vals FROM phone_numbers WHERE id=$1": {{vals}},
+				"UPDATE sessions SET seen=now()":                             {{"operator", "Оператор", "Запад", "{edit}", false}},
+				"SELECT id,version,vals FROM phone_numbers WHERE id=ANY($1)": {{int64(7), int64(3), vals}},
 			},
 			execRowsByMatch: map[string]int64{
 				"UPDATE phone_numbers n SET version": 1,
@@ -666,7 +666,7 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
 			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
 		}
-		var actionSet, staged bool
+		var actionSet, staged, updated bool
 		for _, ex := range cfg.recordedExecs() {
 			if strings.Contains(ex.query, "set_config('app.action'") {
 				actionSet = true
@@ -681,9 +681,139 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 					t.Fatalf("staged payload not cleaned: %q", payload)
 				}
 			}
+			if strings.Contains(ex.query, "UPDATE phone_numbers n SET version") {
+				updated = true
+			}
 		}
-		if !actionSet || !staged {
-			t.Fatalf("missing calls: action=%t staged=%t", actionSet, staged)
+		if !actionSet || !staged || !updated {
+			t.Fatalf("missing calls: action=%t staged=%t updated=%t", actionSet, staged, updated)
+		}
+	})
+
+	t.Run("bulk edit loads two cards with one query", func(t *testing.T) {
+		row2 := oldRow
+		row2[1] = "9022222222"
+		vals2 := pgTextArray(row2[:]...)
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()": {{"operator", "Оператор", "Запад", "{edit}", false}},
+				"SELECT id,version,vals FROM phone_numbers WHERE id=ANY($1)": {
+					{int64(7), int64(3), vals},
+					{int64(8), int64(4), vals2},
+				},
+			},
+			execRowsByMatch: map[string]int64{
+				"UPDATE phone_numbers n SET version": 2,
+				"INSERT INTO phone_numbers(":         0,
+			},
+		}
+		useStubDB(t, cfg)
+		list := []cards.Card{
+			{ID: 7, Version: 3, V: oldRow},
+			{ID: 8, Version: 4, V: row2},
+		}
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, newAuthTestRequest(http.MethodPost, "/api/bulk", bulkRequestBody(t, list, 6, "  Новый  "), "tok"))
+		if rec.Code != http.StatusOK || rec.Body.String() != "{}\n" {
+			t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
+			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		reads := 0
+		for _, q := range cfg.recordedQueries() {
+			if !strings.Contains(q.query, "SELECT id,version,vals FROM phone_numbers WHERE id=ANY($1)") {
+				continue
+			}
+			reads++
+			if len(q.args) != 2 || q.args[1] != "Запад" {
+				t.Fatalf("load query args = %v", q.args)
+			}
+			var gotIDs string
+			switch v := q.args[0].(type) {
+			case []byte:
+				gotIDs = string(v)
+			case string:
+				gotIDs = v
+			default:
+				t.Fatalf("load ids arg type = %T", q.args[0])
+			}
+			if gotIDs != "{7,8}" {
+				t.Fatalf("load ids = %q, want {7,8}", gotIDs)
+			}
+		}
+		if reads != 1 {
+			t.Fatalf("card read queries = %d, want 1", reads)
+		}
+		var actionSet, staged, updated int
+		for _, ex := range cfg.recordedExecs() {
+			switch {
+			case strings.Contains(ex.query, "set_config('app.action'"):
+				actionSet++
+				if len(ex.args) != 2 || ex.args[0] != "Массовое изменение" || ex.args[1] != "" {
+					t.Fatalf("action set_config args = %v", ex.args)
+				}
+			case strings.Contains(ex.query, "CREATE TEMP TABLE pending"):
+				staged++
+				payload, _ := ex.args[0].(string)
+				if !strings.Contains(payload, `"Новый"`) {
+					t.Fatalf("staged payload not cleaned: %q", payload)
+				}
+			case strings.Contains(ex.query, "UPDATE phone_numbers n SET version"):
+				updated++
+			}
+		}
+		if actionSet != 1 || staged != 1 || updated != 1 {
+			t.Fatalf("action=%d staged=%d updated=%d, want 1 each", actionSet, staged, updated)
+		}
+	})
+
+	t.Run("bulk edit rolls back on missing card or wrong version", func(t *testing.T) {
+		row2 := oldRow
+		row2[1] = "9022222222"
+		vals2 := pgTextArray(row2[:]...)
+		cases := []struct {
+			name string
+			rows [][]driver.Value
+		}{
+			{"missing card", [][]driver.Value{{int64(7), int64(3), vals}}},
+			{"wrong version", [][]driver.Value{
+				{int64(7), int64(3), vals},
+				{int64(8), int64(5), vals2},
+			}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				cfg := &stubDBConfig{queryRowsByMatch: map[string][][]driver.Value{
+					"UPDATE sessions SET seen=now()":                             {{"operator", "Оператор", "Запад", "{edit}", false}},
+					"SELECT id,version,vals FROM phone_numbers WHERE id=ANY($1)": tc.rows,
+				}}
+				useStubDB(t, cfg)
+				list := []cards.Card{
+					{ID: 7, Version: 3, V: oldRow},
+					{ID: 8, Version: 4, V: row2},
+				}
+				rec := httptest.NewRecorder()
+				Handler(testAssets()).ServeHTTP(rec, newAuthTestRequest(http.MethodPost, "/api/bulk", bulkRequestBody(t, list, 6, "Новый"), "tok"))
+				assertPlainError(t, rec, http.StatusConflict, "Карточка изменилась или недоступна. Обновите список.\n")
+				if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+					t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
+				}
+				reads := 0
+				for _, q := range cfg.recordedQueries() {
+					if strings.Contains(q.query, "SELECT id,version,vals FROM phone_numbers WHERE id=ANY($1)") {
+						reads++
+					}
+				}
+				if reads != 1 {
+					t.Fatalf("card read queries = %d, want 1", reads)
+				}
+				for _, ex := range cfg.recordedExecs() {
+					if strings.Contains(ex.query, "CREATE TEMP TABLE pending") {
+						t.Fatalf("write must not run after rejected bulk: %q", ex.query)
+					}
+				}
+			})
 		}
 	})
 
@@ -742,7 +872,7 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 					"UPDATE sessions SET seen=now()": {{"operator", "Оператор", "Запад", tc.rights, false}},
 				}
 				if tc.withOld {
-					rows["SELECT vals FROM phone_numbers WHERE id=$1"] = [][]driver.Value{{vals}}
+					rows["SELECT id,version,vals FROM phone_numbers WHERE id=ANY($1)"] = [][]driver.Value{{int64(7), int64(3), vals}}
 				}
 				cfg := &stubDBConfig{queryRowsByMatch: rows}
 				useStubDB(t, cfg)
