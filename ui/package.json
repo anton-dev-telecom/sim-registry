@@ -4,7 +4,7 @@
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "test": "tsc",
-    "build": "tsc && esbuild app.tsx --bundle --minify --outfile=../web/app.js --loader:.woff2=file"
+    "build": "tsc && esbuild src/main.tsx --bundle --minify --outfile=../web/app.js --loader:.woff2=file"
   },
   "type": "commonjs",
   "dependencies": {

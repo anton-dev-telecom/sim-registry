@@ -6,7 +6,7 @@
 - `internal/config` parses `sim.conf` and reads env settings. `internal/server` has `Connect`, `Migrate`, `Serve` and the HTTP `Handler` (routes are switched in `handle()`); it imports all domain packages.
 - Domain packages: `internal/auth` (login/sessions/OTP/LDAP/users/roles/bootstrap), `internal/cards` (13 card fields/validation/query/catalog/history/Excel export), `internal/imports` (Excel preview/apply/undo/reports/from-v2), `internal/backups` (backup dump/system/scheduler). Domain handlers are functions taking `*core.Req` (e.g. `cards.Save(q)`), since methods cannot be defined on types from another package.
 - `main.go` embeds `web`, `migrations`, and `docs/openapi.yaml` via `//go:embed` and passes the `embed.FS` into `server.Serve`/`server.Migrate`. Server changes that touch static files or migrations require rebuilding the binary; there are no runtime asset files.
-- UI source is `ui/app.tsx` + `ui/app.css`; the only tracked file in `web/` is `index.html`. `web/app.js`, `web/app.css`, and `web/*.woff2` are generated and gitignored — never hand-edit them and always build the UI before `go build`/before committing UI changes.
+- UI source is under `ui/src/` (`main.tsx`, `App.tsx`, `styles/app.css`); the only tracked file in `web/` is `index.html`. `web/app.js`, `web/app.css`, and `web/*.woff2` are generated and gitignored — never hand-edit them and always build the UI before `go build`/before committing UI changes.
 - Runtime needs PostgreSQL 14+ with `pg_trgm`, and `pg_dump` matching the server major version.
 
 ## Commands

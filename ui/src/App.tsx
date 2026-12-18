@@ -5,7 +5,6 @@ import React, {
   ReactNode,
   FormEvent,
 } from "react";
-import { createRoot } from "react-dom/client";
 import {
   CardSim,
   LayoutDashboard,
@@ -47,8 +46,6 @@ import {
   FileCheck2,
   AlertCircle,
 } from "lucide-react";
-import "@fontsource-variable/inter/index.css";
-import "./app.css";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type D = Record<string, any>;
 type Card = { ID: number; Version: number; V: string[] };
@@ -362,7 +359,7 @@ function Password({ close }: { close: () => void }) {
     </Dialog>
   );
 }
-function App() {
+export function App() {
   const [user, U] = state<D | null>(null),
     [page, P] = state(0),
     [filter, F] = state<D | null>(null),
@@ -2156,4 +2153,3 @@ function System() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
