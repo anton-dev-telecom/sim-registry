@@ -280,9 +280,6 @@ func TestCards(t *testing.T) {
 func TestImports(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	backupDir := t.TempDir()
-	t.Setenv("PRE_IMPORT_BACKUP", "0")
-	t.Setenv("BACKUP_DIR", backupDir)
 	actor := testActor()
 	token := auth.HashToken("import-session")
 	svc := imports.Service{DB: db}
@@ -319,12 +316,8 @@ func TestImports(t *testing.T) {
 	if got := countRows(t, db, "SELECT count(*) FROM previews WHERE id=$1", preview.ID); got != 0 {
 		t.Fatalf("previews after Apply = %d, want 0", got)
 	}
-	entries, err := os.ReadDir(backupDir)
-	if err != nil {
-		t.Fatalf("ReadDir backup dir: %v", err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("backup files = %d, want 0", len(entries))
+	if got := countRows(t, db, "SELECT count(*) FROM audit_log WHERE action='Резервная копия'"); got != 0 {
+		t.Fatalf("backup audit rows after Apply = %d, want 0", got)
 	}
 
 	var batchActor, batchDept, filename, mode string

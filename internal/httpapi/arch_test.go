@@ -24,7 +24,7 @@ func TestPackageImports(t *testing.T) {
 		"github.com/anton-dev-telecom/sim-registry/internal/auth",
 		"github.com/anton-dev-telecom/sim-registry/internal/cards",
 		"github.com/anton-dev-telecom/sim-registry/internal/imports",
-		"github.com/anton-dev-telecom/sim-registry/internal/backups",
+		"github.com/anton-dev-telecom/sim-registry/internal/system",
 		"github.com/anton-dev-telecom/sim-registry/internal/core",
 		"github.com/anton-dev-telecom/sim-registry/internal/server",
 		"github.com/lib/pq",

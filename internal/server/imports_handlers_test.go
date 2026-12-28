@@ -9,7 +9,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -488,7 +487,7 @@ func TestImportsServicePreviewTransaction(t *testing.T) {
 // TestImportsServiceApplyDeletesPreview проверяет реальный imports.Service.Apply:
 // удаление предпросмотра по id и owner_hash входит в транзакцию, ошибка
 // удаления или нулевое число строк откатывает загрузку, а повторный Apply
-// возвращает 400 до создания новой резервной копии.
+// возвращает 400 без повторной записи изменений.
 func TestImportsServiceApplyDeletesPreview(t *testing.T) {
 	actor := core.Actor{Login: "operator", Dept: "Запад", Rights: []string{"import"}}
 	owner := auth.HashToken("apply-session")
@@ -527,22 +526,7 @@ func TestImportsServiceApplyDeletesPreview(t *testing.T) {
 		t.Fatalf("query %q not found in execs: %+v", fragment, execs)
 		return -1
 	}
-	dumpCount := func(dir string) int {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		n := 0
-		for _, entry := range entries {
-			if strings.HasSuffix(entry.Name(), ".dump") {
-				n++
-			}
-		}
-		return n
-	}
-
 	t.Run("successful apply deletes preview after cards write", func(t *testing.T) {
-		t.Setenv("PRE_IMPORT_BACKUP", "0")
 		cfg := newConfig()
 		useStubDB(t, cfg)
 		rec := serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Apply, makeRequest())
@@ -571,7 +555,6 @@ func TestImportsServiceApplyDeletesPreview(t *testing.T) {
 
 	t.Run("delete error rolls back card writes and keeps preview", func(t *testing.T) {
 		silenceLogs(t)
-		t.Setenv("PRE_IMPORT_BACKUP", "0")
 		cfg := newConfig()
 		cfg.execErrByMatch = map[string]error{
 			"DELETE FROM previews": &fakeSQLError{state: "08006"},
@@ -593,7 +576,6 @@ func TestImportsServiceApplyDeletesPreview(t *testing.T) {
 	})
 
 	t.Run("zero deleted rows rolls back and returns stale error", func(t *testing.T) {
-		t.Setenv("PRE_IMPORT_BACKUP", "0")
 		cfg := newConfig()
 		cfg.execRowsByMatch["DELETE FROM previews"] = 0
 		useStubDB(t, cfg)
@@ -608,11 +590,7 @@ func TestImportsServiceApplyDeletesPreview(t *testing.T) {
 		}
 	})
 
-	t.Run("repeat apply returns 400 without new backup", func(t *testing.T) {
-		t.Setenv("PRE_IMPORT_BACKUP", "1")
-		backupDir := t.TempDir()
-		t.Setenv("BACKUP_DIR", backupDir)
-		installFakePGDump(t)
+	t.Run("repeat apply returns 400 without reapplying", func(t *testing.T) {
 		cfg := newConfig()
 		useStubDB(t, cfg)
 
@@ -620,26 +598,24 @@ func TestImportsServiceApplyDeletesPreview(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Body.String() != "{}\n" {
 			t.Fatalf("first apply: status=%d body=%q", rec.Code, rec.Body.String())
 		}
-		if got := dumpCount(backupDir); got != 1 {
-			t.Fatalf("backup files after first apply = %d, want 1", got)
-		}
 
 		rec = serveImportsHandler(&actor, NewImportsHandlers(imports.Service{}).Apply, makeRequest())
 		assertPlainError(t, rec, http.StatusBadRequest, "Проверьте файл заново. Предпросмотр устарел\n")
-		if got := dumpCount(backupDir); got != 1 {
-			t.Fatalf("backup files after repeat apply = %d, want 1", got)
-		}
 		if cfg.commits.Load() != 1 || cfg.rollbacks.Load() != 0 {
 			t.Fatalf("commits=%d rollbacks=%d, want 1 and 0", cfg.commits.Load(), cfg.rollbacks.Load())
 		}
-		backupAudits := 0
-		for _, call := range cfg.recordedExecs() {
-			if strings.Contains(call.query, "INSERT INTO audit_log(actor,ip,action,detail)") {
-				backupAudits++
+		execs := cfg.recordedExecs()
+		importInserts, previewDeletes := 0, 0
+		for _, call := range execs {
+			if strings.Contains(call.query, "INSERT INTO import_sessions") {
+				importInserts++
+			}
+			if strings.Contains(call.query, "DELETE FROM previews WHERE id=$1 AND owner_hash=$2") {
+				previewDeletes++
 			}
 		}
-		if backupAudits != 1 {
-			t.Fatalf("backup audit entries = %d, want 1", backupAudits)
+		if importInserts != 1 || previewDeletes != 1 {
+			t.Fatalf("import_sessions inserts=%d preview deletes=%d, want 1 and 1", importInserts, previewDeletes)
 		}
 	})
 }

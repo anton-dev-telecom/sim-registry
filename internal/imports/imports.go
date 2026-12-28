@@ -14,9 +14,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/xuri/excelize/v2"
 
-	"github.com/anton-dev-telecom/sim-registry/internal/backups"
 	"github.com/anton-dev-telecom/sim-registry/internal/cards"
-	"github.com/anton-dev-telecom/sim-registry/internal/config"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
@@ -413,10 +411,9 @@ func (s Service) Report(ctx context.Context, actor core.Actor, token string, in 
 }
 
 // Apply подтверждает загрузку POST /api/apply: загружает предпросмотр сеанса
-// (право "import"), требует хотя бы одного изменения (400 «Нет изменений»),
-// при PRE_IMPORT_BACKUP=1 (по умолчанию) создаёт резервную копию через
-// backups.CreateBackupWithDB с возвратом ошибки, а затем в одной транзакции core.InTx
-// вставляет import_sessions, записывает изменения карточек через cards.Write
+// (право "import"), требует хотя бы одного изменения (400 «Нет изменений»)
+// и в одной транзакции core.InTx без автоматической резервной копии вставляет
+// import_sessions, записывает изменения карточек через cards.Write
 // с действием «Импорт» и batch = ID предпросмотра и удаляет предпросмотр.
 // Если предпросмотр не удалён, транзакция откатывается с ошибкой 400
 // «Проверьте файл заново. Предпросмотр устарел».
@@ -427,11 +424,6 @@ func (s Service) Apply(ctx context.Context, actor core.Actor, token string, in A
 	}
 	if len(p.Changes) == 0 {
 		return core.Problem{Code: 400, Msg: "Нет изменений"}
-	}
-	if config.Env("PRE_IMPORT_BACKUP", "1") == "1" {
-		if _, err := backups.CreateBackupWithDB(ctx, s.db(), actor.Login, actor.IP); err != nil {
-			return err
-		}
 	}
 	return core.InTx(ctx, s.db(), actor, func(tx *core.TxSession) error {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO import_sessions(id,actor,dept,filename,mode,added,changed,skipped,fixed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", p.ID, actor.Login, actor.Dept, p.File, p.Mode, p.Added, p.Changed, p.Same+len(p.Errors)+len(p.Duplicates), p.Fixed); err != nil {

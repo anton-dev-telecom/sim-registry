@@ -10,7 +10,7 @@ import (
 var DB *sql.DB
 
 // Fail паникует значением Problem с кодом 400 и пользовательским сообщением s.
-// Предназначена для CLI/startup-кода (main, backup, audit-restore и т.п.); HTTP-путь
+// Предназначена для CLI/startup-кода (main, audit-restore и т.п.); HTTP-путь
 // возвращает ошибки явно через error.
 func Fail(s string) { panic(Problem{Code: 400, Msg: s}) }
 

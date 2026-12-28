@@ -4,34 +4,17 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/anton-dev-telecom/sim-registry/internal/auth"
-	"github.com/anton-dev-telecom/sim-registry/internal/backups"
 	"github.com/anton-dev-telecom/sim-registry/internal/cards"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 	"github.com/anton-dev-telecom/sim-registry/internal/imports"
+	"github.com/anton-dev-telecom/sim-registry/internal/system"
 	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
-
-// installFakePGDump устанавливает исполняемый скрипт PG_DUMP, который создаёт
-// файл резервной копии по аргументу -f без обращения к PostgreSQL.
-func installFakePGDump(t *testing.T) {
-	t.Helper()
-	dir := t.TempDir()
-	script := filepath.Join(dir, "pg_dump")
-	body := "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do\n" +
-		"  if [ \"$1\" = \"-f\" ]; then\n    out=\"$2\"\n    shift 2\n  else\n    shift\n  fi\n" +
-		"done\nprintf 'dump' > \"$out\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PG_DUMP", script)
-}
 
 // TestAuthServiceUsesInjectedDB проверяет auth.Service и LoadActorWithDB с
 // явно переданным *sql.DB при core.DB == nil.
@@ -112,7 +95,8 @@ func TestCardsServiceUsesInjectedDB(t *testing.T) {
 }
 
 // TestImportsServiceUsesInjectedDB проверяет imports.Service с явно переданным
-// *sql.DB при core.DB == nil для чтения истории и применения импорта с копией.
+// *sql.DB при core.DB == nil для чтения истории и применения импорта одной
+// транзакцией без резервной копии.
 func TestImportsServiceUsesInjectedDB(t *testing.T) {
 	withoutGlobalDB(t)
 	ctx := context.Background()
@@ -132,9 +116,6 @@ func TestImportsServiceUsesInjectedDB(t *testing.T) {
 		t.Fatalf("queries = %d, want 1", len(batchCfg.recordedQueries()))
 	}
 
-	t.Setenv("BACKUP_DIR", t.TempDir())
-	t.Setenv("PRE_IMPORT_BACKUP", "1")
-	installFakePGDump(t)
 	plan := imports.Plan{
 		ID:      "preview-1",
 		File:    "list.xlsx",
@@ -163,26 +144,28 @@ func TestImportsServiceUsesInjectedDB(t *testing.T) {
 		t.Fatalf("commits=%d rollbacks=%d, want 1 and 0", applyCfg.commits.Load(), applyCfg.rollbacks.Load())
 	}
 	execs := applyCfg.recordedExecs()
-	audit := assertExecQuery(t, execs, "INSERT INTO audit_log(actor,ip,action,detail)")
-	if len(audit.args) != 3 || audit.args[0] != "operator" || !strings.HasPrefix(audit.args[2].(string), "SIM-") {
-		t.Fatalf("backup audit args = %v", audit.args)
-	}
 	assertExecQuery(t, execs, "INSERT INTO import_sessions")
+	assertExecQuery(t, execs, "INSERT INTO phone_numbers(")
+	assertExecQuery(t, execs, "DELETE FROM previews")
+	for _, call := range execs {
+		if strings.Contains(call.query, "INSERT INTO audit_log") || strings.Contains(call.query, "Резервная копия") {
+			t.Fatalf("unexpected direct audit/backup query in apply execs: %q", call.query)
+		}
+	}
 }
 
-// TestBackupsServiceUsesInjectedDB проверяет backups.Service с явно переданным
+// TestSystemServiceUsesInjectedDB проверяет system.Service с явно переданным
 // *sql.DB при core.DB == nil для системного статуса
 // и отказ 403 для актора только с правом "backup".
-func TestBackupsServiceUsesInjectedDB(t *testing.T) {
+func TestSystemServiceUsesInjectedDB(t *testing.T) {
 	withoutGlobalDB(t)
 	ctx := context.Background()
-	t.Setenv("BACKUP_DIR", t.TempDir())
 	actor := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"*"}}
 	cfg := &stubDBConfig{queryRowsByMatch: map[string][][]driver.Value{
 		"SELECT current_setting": {{"16.4", int64(4096)}},
 	}}
 	db := openStubDB(t, cfg)
-	svc := backups.Service{DB: db}
+	svc := system.Service{DB: db}
 	backupOnly := core.Actor{Login: "backup-only", IP: "127.0.0.1", Rights: []string{"backup"}}
 	if _, err := svc.System(ctx, backupOnly); err == nil {
 		t.Fatal("System allowed actor with only backup right")
@@ -211,7 +194,6 @@ func TestBackupsServiceUsesInjectedDB(t *testing.T) {
 // при пустом поле DB.
 func TestServicesFallbackToGlobalDB(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("BACKUP_DIR", t.TempDir())
 	t.Run("auth", func(t *testing.T) {
 		cfg := &stubDBConfig{queryRowsByMatch: map[string][][]driver.Value{
 			"FROM staff ORDER BY login": {{"operator", "Оператор", "", true, false, false}},
@@ -243,13 +225,13 @@ func TestServicesFallbackToGlobalDB(t *testing.T) {
 			t.Fatalf("fallback imports queries = %d", len(cfg.recordedQueries()))
 		}
 	})
-	t.Run("backups", func(t *testing.T) {
+	t.Run("system", func(t *testing.T) {
 		cfg := &stubDBConfig{queryRowsByMatch: map[string][][]driver.Value{
 			"SELECT current_setting": {{"16.4", int64(2048)}},
 		}}
 		useStubDB(t, cfg)
-		if _, err := (backups.Service{}).System(ctx, core.Actor{Login: "admin", Rights: []string{"*"}}); err != nil {
-			t.Fatalf("fallback backups: %v", err)
+		if _, err := (system.Service{}).System(ctx, core.Actor{Login: "admin", Rights: []string{"*"}}); err != nil {
+			t.Fatalf("fallback system: %v", err)
 		}
 	})
 }

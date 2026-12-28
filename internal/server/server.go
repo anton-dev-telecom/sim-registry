@@ -12,10 +12,10 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/anton-dev-telecom/sim-registry/internal/auth"
-	"github.com/anton-dev-telecom/sim-registry/internal/backups"
 	"github.com/anton-dev-telecom/sim-registry/internal/config"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/system"
 	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
@@ -106,7 +106,7 @@ func selectRootHandler(ctx context.Context, assets fs.FS, svc SetupService, acti
 // switches to normal Handler without process restart after initial admin
 // creation) when SetupRequired is true, or normal Handler after verifying an
 // enabled "Администратор" exists. Startup failures panic via core.Check. Serves
-// HTTP on LISTEN (default "127.0.0.1:38764") alongside the backup scheduler
+// HTTP on LISTEN (default "127.0.0.1:38764") alongside the cleanup scheduler
 // until ctx is cancelled, allowing up to 25 seconds for graceful shutdown.
 // Returns nil on clean shutdown or the listener error.
 func Serve(ctx context.Context, assets fs.FS) error {
@@ -121,7 +121,7 @@ func Serve(ctx context.Context, assets fs.FS) error {
 	schedulerDone := make(chan struct{})
 	go func() {
 		defer close(schedulerDone)
-		backups.Schedule(schedCtx)
+		system.Schedule(schedCtx)
 	}()
 	defer func() {
 		stopScheduler()

@@ -1,4 +1,4 @@
-package backups
+package system
 
 import (
 	"bytes"
@@ -9,35 +9,20 @@ import (
 	"io"
 	"log"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
-// unsetEnv removes key from the environment and restores its previous value
-// (or absence) during test cleanup.
-func unsetEnv(t *testing.T, key string) {
-	t.Helper()
-	old, ok := os.LookupEnv(key)
-	if err := os.Unsetenv(key); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if ok {
-			_ = os.Setenv(key, old)
-		} else {
-			_ = os.Unsetenv(key)
-		}
-	})
-}
-
-// requireBackupProblem проверяет, что err является core.Problem с ожидаемыми
+// requireSystemProblem проверяет, что err является core.Problem с ожидаемыми
 // кодом и сообщением.
-func requireBackupProblem(t *testing.T, err error, code int, msg string) {
+func requireSystemProblem(t *testing.T, err error, code int, msg string) {
 	t.Helper()
 	var p core.Problem
 	if !errors.As(err, &p) {
@@ -48,58 +33,8 @@ func requireBackupProblem(t *testing.T, err error, code int, msg string) {
 	}
 }
 
-// TestBackupDir checks the default and BACKUP_DIR override.
-func TestBackupDir(t *testing.T) {
-	unsetEnv(t, "BACKUP_DIR")
-	if got := backupDir(); got != "backups" {
-		t.Fatalf("default backupDir = %q", got)
-	}
-	t.Setenv("BACKUP_DIR", "/tmp/custom-backups")
-	if got := backupDir(); got != "/tmp/custom-backups" {
-		t.Fatalf("env backupDir = %q", got)
-	}
-}
-
-// TestMakeBackupAlreadyRunning verifies a 400 Problem when the backup lock is held.
-func TestMakeBackupAlreadyRunning(t *testing.T) {
-	backupLock.Lock()
-	defer backupLock.Unlock()
-	var p core.Problem
-	func() {
-		defer func() { p, _ = recover().(core.Problem) }()
-		MakeBackup("tester", "127.0.0.1")
-	}()
-	if p.Code != 400 || p.Msg == "" {
-		t.Fatalf("locked MakeBackup panic = %#v", p)
-	}
-}
-
-// TestBackupLockedReturnsError проверяет, что CreateBackup
-// возвращает 400 Problem о занятой блокировке без обращения к БД.
-func TestBackupLockedReturnsError(t *testing.T) {
-	backupLock.Lock()
-	defer backupLock.Unlock()
-
-	_, err := CreateBackup(context.Background(), "tester", "127.0.0.1")
-	requireBackupProblem(t, err, 400, "Уже создаётся копия. Повторите позже")
-}
-
-// TestMakeBackupFailure verifies the user-facing 400 Problem when pg_dump fails.
-func TestMakeBackupFailure(t *testing.T) {
-	t.Setenv("BACKUP_DIR", t.TempDir())
-	t.Setenv("PG_DUMP", "false")
-	var p core.Problem
-	func() {
-		defer func() { p, _ = recover().(core.Problem) }()
-		MakeBackup("tester", "127.0.0.1")
-	}()
-	if p.Code != 400 || p.Msg != "Копия не создана. Проверьте pg_dump, доступ к БД и каталогу." {
-		t.Fatalf("failed MakeBackup panic = %#v", p)
-	}
-}
-
 // TestRequireAdmin проверяет проверку прав администратора (Dept == "" и
-// глобальное право "*") через RequireAdmin; право "backup" доступ не даёт.
+// глобальное право "*") через RequireAdmin; прочие права доступ не дают.
 func TestRequireAdmin(t *testing.T) {
 	allowed := []core.Actor{
 		{Login: "admin", Rights: []string{"*"}},
@@ -117,22 +52,22 @@ func TestRequireAdmin(t *testing.T) {
 		{Login: "scoped", Dept: "Отдел", Rights: []string{"*"}},
 	}
 	for _, actor := range denied {
-		requireBackupProblem(t, RequireAdmin(actor), 403, "Нет доступа к этой операции")
+		requireSystemProblem(t, RequireAdmin(actor), 403, "Нет доступа к этой операции")
 	}
 }
 
-// TestServiceGuardsWithoutDB проверяет, что Service.System
-// отклоняет актора без прав администратора (в том числе с правом "backup")
-// ошибкой 403 до обращения к БД и файловой системе.
+// TestServiceGuardsWithoutDB проверяет, что Service.System отклоняет актора
+// без прав администратора ошибкой 403 до обращения к БД.
 func TestServiceGuardsWithoutDB(t *testing.T) {
 	ctx := context.Background()
 	var svc Service
 	for _, actor := range []core.Actor{
-		{Login: "guest", Dept: "Отдел", Rights: []string{"*"}},
+		{Login: "guest"},
+		{Login: "scoped", Dept: "Отдел", Rights: []string{"*"}},
 		{Login: "backup-only", Rights: []string{"backup"}},
 	} {
 		_, err := svc.System(ctx, actor)
-		requireBackupProblem(t, err, 403, "Нет доступа к этой операции")
+		requireSystemProblem(t, err, 403, "Нет доступа к этой операции")
 	}
 }
 
@@ -144,13 +79,14 @@ func TestScheduleStopsOnCancel(t *testing.T) {
 	Schedule(ctx)
 }
 
-// scheduleStubDriver — минимальный драйвер БД для тестов планировщика.
+// scheduleStubDriver — минимальный драйвер БД для тестов планировщика и статуса.
 type scheduleStubDriver struct {
 	mu          sync.Mutex
 	queries     []string
 	deadline    time.Time
 	hasDeadline bool
 	execErr     error
+	queryErr    error
 }
 
 // Open возвращает тестовое соединение для драйвера.
@@ -222,8 +158,14 @@ func (c *scheduleStubConn) ExecContext(ctx context.Context, query string, _ []dr
 }
 
 // QueryContext возвращает строку с версией PostgreSQL и размером БД для
-// Service.System.
-func (c *scheduleStubConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+// Service.System либо настроенную ошибку queryErr.
+func (c *scheduleStubConn) QueryContext(ctx context.Context, _ string, _ []driver.NamedValue) (driver.Rows, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c.drv.queryErr != nil {
+		return nil, c.drv.queryErr
+	}
 	return &statusStubRows{}, nil
 }
 
@@ -242,13 +184,34 @@ func (r *statusStubRows) Next(dest []driver.Value) error {
 	return nil
 }
 
-// TestSystemReturnsAppVersion проверяет, что Service.System заполняет AppVersion
-// из version.Version вместе с версией PostgreSQL.
-func TestSystemReturnsAppVersion(t *testing.T) {
-	prev := version.Version
+// TestSystemStatus проверяет, что Service.System заполняет версию приложения,
+// версию PostgreSQL, размер БД, счётчики, аптайм и пул без полей копий и времени
+// планировщика и без обращения к файловой системе.
+func TestSystemStatus(t *testing.T) {
+	typ := reflect.TypeOf(SystemStatus{})
+	for _, removed := range []string{"Copies", "Time"} {
+		if _, ok := typ.FieldByName(removed); ok {
+			t.Fatalf("SystemStatus still has removed field %s", removed)
+		}
+	}
+
+	prevVersion := version.Version
 	version.Version = "0.1.0-test"
-	t.Cleanup(func() { version.Version = prev })
-	t.Setenv("BACKUP_DIR", t.TempDir())
+	t.Cleanup(func() { version.Version = prevVersion })
+
+	prevCalls, prevFailures, prevOpened := core.Calls.Load(), core.Failures.Load(), core.Opened
+	core.Calls.Store(17)
+	core.Failures.Store(3)
+	core.Opened = time.Now().Add(-90 * time.Second)
+	t.Cleanup(func() {
+		core.Calls.Store(prevCalls)
+		core.Failures.Store(prevFailures)
+		core.Opened = prevOpened
+	})
+
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+
 	db := sql.OpenDB(scheduleConnector{drv: &scheduleStubDriver{}})
 	defer db.Close()
 	global := core.Actor{Login: "admin", Rights: []string{"*"}}
@@ -257,8 +220,32 @@ func TestSystemReturnsAppVersion(t *testing.T) {
 		t.Fatalf("System: %v", err)
 	}
 	if status.AppVersion != "0.1.0-test" || status.Version != "16.4" || status.Size != 4096 {
-		t.Fatalf("status = %#v", status)
+		t.Fatalf("status versions/size = %#v", status)
 	}
+	if status.Requests != 17 || status.Errors != 3 {
+		t.Fatalf("status counters = %d/%d, want 17/3", status.Requests, status.Errors)
+	}
+	uptime, err := time.ParseDuration(status.Uptime)
+	if err != nil || uptime < 90*time.Second || uptime > 95*time.Second {
+		t.Fatalf("status uptime = %q (%v, %v), want ~90s", status.Uptime, uptime, err)
+	}
+	if status.Pool != db.Stats().OpenConnections || status.Pool < 1 {
+		t.Fatalf("status pool = %d, open connections = %d", status.Pool, db.Stats().OpenConnections)
+	}
+	entries, err := os.ReadDir(workDir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("System touched working directory: entries=%v err=%v", entries, err)
+	}
+}
+
+// TestSystemDatabaseError проверяет, что ошибка запроса БД нормализуется в 500
+// без раскрытия внутренних деталей.
+func TestSystemDatabaseError(t *testing.T) {
+	silenceSystemLogs(t)
+	db := sql.OpenDB(scheduleConnector{drv: &scheduleStubDriver{queryErr: errors.New("secret database failure")}})
+	defer db.Close()
+	_, err := (Service{DB: db}).System(context.Background(), core.Actor{Login: "admin", Rights: []string{"*"}})
+	requireSystemProblem(t, err, 500, core.ErrMsgInternal)
 }
 
 // useScheduleDB подменяет core.DB тестовым пулом до конца теста.
@@ -283,44 +270,32 @@ func captureScheduleLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// TestScheduleTickCanceledContext проверяет, что отменённый контекст тика
-// приводит к записанной ошибке очистки без паники и без запуска копии.
-func TestScheduleTickCanceledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	drv := &scheduleStubDriver{}
-	useScheduleDB(t, drv)
-	t.Setenv("BACKUP_TIME", "00:00")
-	logged := captureScheduleLog(t)
-	last := "keep"
-	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.Local)
-	runScheduleTick(ctx, now, &last)
-	if last != "keep" {
-		t.Fatalf("last = %q, want unchanged", last)
-	}
-	if !strings.Contains(logged.String(), "scheduled cleanup failed") || !strings.Contains(logged.String(), context.Canceled.Error()) {
-		t.Fatalf("log = %q, want cleanup cancellation error", logged.String())
+// silenceSystemLogs направляет вывод log в буфер до конца теста.
+func silenceSystemLogs(t *testing.T) {
+	t.Helper()
+	_ = captureScheduleLog(t)
+}
+
+// TestScheduleCleanupSQL проверяет, что SQL очистки удаляет неживые сеансы
+// и предпросмотры старше 30 минут.
+func TestScheduleCleanupSQL(t *testing.T) {
+	want := "DELETE FROM sessions WHERE NOT (" + auth.Live + "); DELETE FROM previews WHERE created<now()-interval '30 min'"
+	if scheduleCleanupSQL != want {
+		t.Fatalf("scheduleCleanupSQL = %q, want %q", scheduleCleanupSQL, want)
 	}
 }
 
-// TestScheduleTickPgDumpFailureDoesNotPanic проверяет, что сбой pg_dump
-// логируется без паники, а очистка получает контекст с таймаутом тика.
-func TestScheduleTickPgDumpFailureDoesNotPanic(t *testing.T) {
-	t.Setenv("BACKUP_DIR", t.TempDir())
-	t.Setenv("PG_DUMP", "false")
-	t.Setenv("BACKUP_TIME", "02:00")
+// TestScheduleTickCleanup проверяет, что тик выполняет только очистку в одном
+// запросе с дочерним контекстом с таймаутом тика и без ошибок в журнале.
+func TestScheduleTickCleanup(t *testing.T) {
 	drv := &scheduleStubDriver{}
 	useScheduleDB(t, drv)
 	logged := captureScheduleLog(t)
-	last := ""
-	now := time.Date(2026, 12, 18, 2, 0, 0, 0, time.Local)
-	runScheduleTick(context.Background(), now, &last)
-	if last != "20261218" {
-		t.Fatalf("last = %q, want 20261218", last)
-	}
+	runScheduleTick(context.Background())
+
 	queries := drv.recordedQueries()
-	if len(queries) != 1 || !strings.HasPrefix(queries[0], "DELETE FROM sessions") {
-		t.Fatalf("queries = %v, want cleanup", queries)
+	if len(queries) != 1 || queries[0] != scheduleCleanupSQL {
+		t.Fatalf("queries = %v, want single cleanup query", queries)
 	}
 	deadline, ok := drv.recordedDeadline()
 	if !ok {
@@ -330,31 +305,39 @@ func TestScheduleTickPgDumpFailureDoesNotPanic(t *testing.T) {
 	if remaining <= 0 || remaining > scheduleTickTimeout {
 		t.Fatalf("cleanup deadline in %v, want within %v", remaining, scheduleTickTimeout)
 	}
-	if !strings.Contains(logged.String(), "scheduled backup failed") {
-		t.Fatalf("log = %q, want backup error", logged.String())
+	if logged.Len() != 0 {
+		t.Fatalf("unexpected log output: %q", logged.String())
+	}
+}
+
+// TestScheduleTickCanceledContext проверяет, что отменённый контекст тика
+// приводит к записанной ошибке очистки без паники.
+func TestScheduleTickCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	drv := &scheduleStubDriver{}
+	useScheduleDB(t, drv)
+	logged := captureScheduleLog(t)
+	runScheduleTick(ctx)
+	if !strings.Contains(logged.String(), "scheduled cleanup failed") || !strings.Contains(logged.String(), context.Canceled.Error()) {
+		t.Fatalf("log = %q, want cleanup cancellation error", logged.String())
 	}
 }
 
 // TestScheduleTickCleanupErrorContinues проверяет, что ошибка очистки
-// логируется, а планировщик всё равно пытается создать копию.
+// логируется без паники, а следующий тик снова выполняет очистку.
 func TestScheduleTickCleanupErrorContinues(t *testing.T) {
-	t.Setenv("BACKUP_DIR", t.TempDir())
-	t.Setenv("PG_DUMP", "false")
-	t.Setenv("BACKUP_TIME", "02:00")
 	drv := &scheduleStubDriver{execErr: errors.New("cleanup failed")}
 	useScheduleDB(t, drv)
 	logged := captureScheduleLog(t)
-	last := ""
-	now := time.Date(2026, 12, 18, 2, 0, 0, 0, time.Local)
-	runScheduleTick(context.Background(), now, &last)
-	if last != "20261218" {
-		t.Fatalf("last = %q, want 20261218", last)
+	runScheduleTick(context.Background())
+	runScheduleTick(context.Background())
+
+	if queries := drv.recordedQueries(); len(queries) != 2 || queries[0] != scheduleCleanupSQL || queries[1] != scheduleCleanupSQL {
+		t.Fatalf("queries = %v, want two cleanup queries", queries)
 	}
 	text := logged.String()
-	if !strings.Contains(text, "scheduled cleanup failed") || !strings.Contains(text, "cleanup failed") {
-		t.Fatalf("log = %q, want cleanup error", text)
-	}
-	if !strings.Contains(text, "scheduled backup failed") {
-		t.Fatalf("log = %q, want backup error", text)
+	if strings.Count(text, "scheduled cleanup failed: cleanup failed") != 2 {
+		t.Fatalf("log = %q, want two cleanup error entries", text)
 	}
 }

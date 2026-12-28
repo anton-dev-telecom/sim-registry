@@ -17,7 +17,7 @@ type ImportsService interface {
 	Preview(ctx context.Context, actor core.Actor, token string, in imports.PreviewInput) (imports.PreviewResult, error)
 	// Report загружает предпросмотр сеанса, пишет аудит и возвращает данные отчёта.
 	Report(ctx context.Context, actor core.Actor, token string, in imports.ReportInput) (imports.ReportResult, error)
-	// Apply подтверждает загрузку: создаёт резервную копию при необходимости и записывает изменения.
+	// Apply подтверждает загрузку: записывает изменения одной транзакцией без автоматической копии.
 	Apply(ctx context.Context, actor core.Actor, token string, in imports.ApplyInput) error
 	// Undo откатывает загрузку по идентификатору batch.
 	Undo(ctx context.Context, actor core.Actor, in imports.UndoInput) error

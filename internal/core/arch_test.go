@@ -11,7 +11,7 @@ import (
 )
 
 // TestArchitectureBoundaries проверяет, что production-файлы internal/core и
-// доменных пакетов auth, cards, imports, backups не импортируют net/http,
+// доменных пакетов auth, cards, imports, system не импортируют net/http,
 // HTTP-слой и сервер, а код пакетов не ссылается на удалённые core.Req и
 // legacy-адаптер adaptLegacy. Для пакетов без HTTP-зависимости net/http
 // запрещён и в тестовых файлах.
@@ -24,7 +24,7 @@ func TestArchitectureBoundaries(t *testing.T) {
 		{dir: filepath.Join("..", "auth"), forbidHTTP: true},
 		{dir: filepath.Join("..", "cards"), forbidHTTP: true},
 		{dir: filepath.Join("..", "imports"), forbidHTTP: true},
-		{dir: filepath.Join("..", "backups"), forbidHTTP: true},
+		{dir: filepath.Join("..", "system"), forbidHTTP: true},
 		{dir: filepath.Join("..", "server"), forbidHTTP: false},
 	}
 	fset := token.NewFileSet()

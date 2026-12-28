@@ -5,11 +5,11 @@ import (
 	"net/http"
 
 	"github.com/anton-dev-telecom/sim-registry/internal/auth"
-	"github.com/anton-dev-telecom/sim-registry/internal/backups"
 	"github.com/anton-dev-telecom/sim-registry/internal/cards"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 	"github.com/anton-dev-telecom/sim-registry/internal/imports"
+	"github.com/anton-dev-telecom/sim-registry/internal/system"
 )
 
 // apiRoute описывает маршрут /api/: HTTP-метод, путь, обработчик handler
@@ -23,37 +23,37 @@ type apiRoute struct {
 }
 
 // apiRoutes возвращает полную таблицу маршрутов /api/ с реализациями сервисов
-// по умолчанию (auth.Service, cards.Service, imports.Service и backups.Service
+// по умолчанию (auth.Service, cards.Service, imports.Service и system.Service
 // для системного статуса), получающими core.DB как явную зависимость.
 func apiRoutes() []apiRoute {
 	return apiRoutesWithServices(
 		auth.Service{DB: core.DB},
 		cards.Service{DB: core.DB},
 		imports.Service{DB: core.DB},
-		backups.Service{DB: core.DB},
+		system.Service{DB: core.DB},
 	)
 }
 
 // apiRoutesWithAuth возвращает полную таблицу маршрутов /api/ с сервисом svc для
 // обработчиков auth (при nil используется auth.Service{}) и сервисами cards,
-// imports и backups по умолчанию.
+// imports и system по умолчанию.
 func apiRoutesWithAuth(svc AuthService) []apiRoute {
 	return apiRoutesWithServices(svc, nil, nil, nil)
 }
 
 // apiRoutesWithServices возвращает полную таблицу маршрутов /api/ с сервисами
-// authSvc, cardsSvc, importsSvc и backupsSvc для соответствующих обработчиков
+// authSvc, cardsSvc, importsSvc и systemSvc для соответствующих обработчиков
 // (при nil используются auth.Service{}, cards.Service{}, imports.Service{} и
-// backups.Service{}; backupsSvc обслуживает только системный статус). Все
+// system.Service{}; systemSvc обслуживает системный статус). Все
 // маршруты зарегистрированы напрямую; только POST /api/login и GET /api/setup
 // не требуют сеанса. GET /api/setup в обычном режиме всегда возвращает
 // {"required":false}; POST /api/setup здесь не регистрируется и получает 405
 // (см. SetupHandler для режима настройки).
-func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService, backupsSvc BackupsService) []apiRoute {
+func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService, systemSvc SystemService) []apiRoute {
 	authHandlers := NewAuthHandlers(authSvc)
 	cardsHandlers := NewCardsHandlers(cardsSvc)
 	importsHandlers := NewImportsHandlers(importsSvc)
-	backupsHandlers := NewBackupsHandlers(backupsSvc)
+	systemHandlers := NewSystemHandlers(systemSvc)
 	return []apiRoute{
 		{method: http.MethodPost, path: "/api/login", handler: authHandlers.Login, auth: false},
 		{method: http.MethodGet, path: "/api/setup", handler: normalSetupStatus, auth: false},
@@ -82,7 +82,7 @@ func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSv
 		{method: http.MethodPut, path: "/api/users", handler: authHandlers.SaveUser, auth: true},
 		{method: http.MethodPut, path: "/api/roles", handler: authHandlers.SaveRole, auth: true},
 		{method: http.MethodDelete, path: "/api/sessions", handler: authHandlers.RevokeSession, auth: true},
-		{method: http.MethodGet, path: "/api/system", handler: backupsHandlers.System, auth: true},
+		{method: http.MethodGet, path: "/api/system", handler: systemHandlers.System, auth: true},
 	}
 }
 

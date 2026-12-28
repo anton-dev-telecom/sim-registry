@@ -3,7 +3,7 @@
 // ошибок в формате text/plain, адаптер HandlerFunc → http.Handler и общие
 // middleware.
 //
-// Пакет не импортирует доменные пакеты (auth, cards, imports, backups) и
+// Пакет не импортирует доменные пакеты (auth, cards, imports, system) и
 // internal/core. Прикладные ошибки подключаются через интерфейс StatusError
 // или пользовательский ErrorMapper, поэтому внутренние детали ошибок не
 // попадают в HTTP-ответ.
