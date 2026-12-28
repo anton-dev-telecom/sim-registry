@@ -110,9 +110,11 @@ make clean         # удалить сборки
 
 ## Лицензии
 
+Исходный код SIM Register распространяется под лицензией
+[Apache License 2.0](LICENSE). Copyright 2026 Anton Zavedeev, Sergei Mukhin.
 Лицензии сторонних компонентов находятся в каталоге
-[`licenses/`](licenses/README.md). Команда `make publish` включает этот каталог
-в комплект поставки.
+[`licenses/`](licenses/README.md). Команда `make publish` включает `LICENSE`,
+`NOTICE` и каталог `licenses/` в комплект поставки.
 
 ## Версионирование и выпуск
 

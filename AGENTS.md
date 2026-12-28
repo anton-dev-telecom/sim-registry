@@ -52,7 +52,7 @@
 - DB config comes from `PG*` env vars (`server.Connect()` plus `lib/pq`). Defaults include `DB_POOL=20`, `PASS_MIN=12`, `BACKUP_DIR=backups`, `BACKUP_TIME=02:00`.
 - Migrations are embedded goose SQL files in `migrations/NNN_*.sql`; add new numbered migrations rather than editing released ones.
 - `deploy/` contains native deployment templates (`sim-register.service`, `register-service.ps1`), `Create.sql` and `sim.conf.example`; Prometheus/Grafana examples live in `docs/monitoring/`. Never commit `sim.conf`.
-- `licenses/` contains third-party license texts grouped into `go/` and `ui/`, plus the `README.md` index. Update the index and files when runtime dependencies change; UI build tools are not redistributed.
+- `LICENSE` is the project's Apache-2.0 license and `NOTICE` contains its copyright notice. `licenses/` contains third-party license texts grouped into `go/` and `ui/`, plus the `README.md` index. Update the index and files when runtime dependencies change; UI build tools are not redistributed. `make publish` copies `LICENSE`, `NOTICE` and `licenses/` into the distribution.
 
 ## Documentation
 - Write documentation and instructions in the ASD-STE100 Simplified Technical English style: short sentences (no more than 20 words for procedures and 25 for descriptions), active voice, imperative mood for steps, one instruction per sentence, consistent terminology, and simple wording. Preserve exact Russian UI labels and user-facing strings.
