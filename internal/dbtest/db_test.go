@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lib/pq"
+	"github.com/pressly/goose/v3"
 
 	"github.com/anton-dev-telecom/sim-registry/internal/auth"
 	"github.com/anton-dev-telecom/sim-registry/internal/cards"
@@ -24,11 +26,18 @@ func TestMigrationsAndTriggers(t *testing.T) {
 	actor := testActor()
 	svc := cards.Service{DB: db}
 
-	if got := countRows(t, db, "SELECT max(version_id) FROM goose_db_version"); got != 3 {
-		t.Fatalf("goose version = %d, want 3", got)
+	if got := countRows(t, db, "SELECT max(version_id) FROM goose_db_version"); got != 4 {
+		t.Fatalf("goose version = %d, want 4", got)
 	}
-	if got := countRows(t, db, "SELECT count(*) FROM goose_db_version WHERE is_applied AND version_id>0"); got != 3 {
-		t.Fatalf("applied migrations = %d, want 3", got)
+	if got := countRows(t, db, "SELECT count(*) FROM goose_db_version WHERE is_applied AND version_id>0"); got != 4 {
+		t.Fatalf("applied migrations = %d, want 4", got)
+	}
+	var setupCompleted string
+	if err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key='setup_completed'").Scan(&setupCompleted); err != nil {
+		t.Fatalf("load setup_completed: %v", err)
+	}
+	if setupCompleted != "false" {
+		t.Fatalf("setup_completed = %q, want %q", setupCompleted, "false")
 	}
 
 	row := testRow("9010000001", "89000000000000000001")
@@ -112,6 +121,37 @@ func TestMigrationsAndTriggers(t *testing.T) {
 	}
 	if got := countRows(t, db, "SELECT count(*) FROM audit_log"); got != 2 {
 		t.Fatalf("audit rows after forbidden writes = %d, want 2", got)
+	}
+}
+
+// TestMigrationAppSettingsExistingStaff проверяет, что миграция 004 задаёт
+// setup_completed = 'true', если таблица staff уже содержит сотрудника,
+// и удаляет app_settings при откате.
+func TestMigrationAppSettingsExistingStaff(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS(filepath.Join("..", "..", "migrations")))
+	if err != nil {
+		t.Fatalf("goose provider: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 3); err != nil {
+		t.Fatalf("goose down to 3: %v", err)
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM pg_tables WHERE schemaname=current_schema() AND tablename='app_settings'"); got != 0 {
+		t.Fatalf("app_settings tables after down to 3 = %d, want 0", got)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO staff (login, pass, role) VALUES ($1, $2, $3)", "existing-admin", "hash", "Администратор"); err != nil {
+		t.Fatalf("insert staff: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 4); err != nil {
+		t.Fatalf("goose up to 4: %v", err)
+	}
+	var setupCompleted string
+	if err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key='setup_completed'").Scan(&setupCompleted); err != nil {
+		t.Fatalf("load setup_completed: %v", err)
+	}
+	if setupCompleted != "true" {
+		t.Fatalf("setup_completed = %q, want %q", setupCompleted, "true")
 	}
 }
 
