@@ -9,7 +9,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
 
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // stubSQLStateError — тестовая ошибка, реализующая SQLState() string без

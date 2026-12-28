@@ -11,7 +11,7 @@ import (
 
 	"github.com/lib/pq"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // stubSessionRow — тестовая реализация rowScanner с полями сеанса или ошибкой.

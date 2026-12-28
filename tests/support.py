@@ -3,7 +3,7 @@ import httpx, os
 url=os.environ['TEST_URL']+'/api/'
 pwd=os.environ['TEST_PASSWORD']
 def client(login='admin'):
- c=httpx.Client(headers={'X-Registry':'3'},trust_env=False,timeout=100)
+ c=httpx.Client(headers={'X-Registry':'sim'},trust_env=False,timeout=100)
  r=c.post(url+'login',json={'login':login,'password':pwd})
  assert r.status_code==200,r.text
  return c

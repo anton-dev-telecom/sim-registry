@@ -12,7 +12,7 @@ import (
 
 	"github.com/lib/pq"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // errLoginRejected — внутренняя сигнальная ошибка отката транзакции входа при
@@ -46,7 +46,7 @@ type LoginInput struct {
 }
 
 // LoginResult — результат входа: при Challenge == true требуется ввод TOTP-кода,
-// иначе Token содержит сырой токен нового сеанса для установки cookie sim3.
+// иначе Token содержит сырой токен нового сеанса для установки cookie sim_session.
 type LoginResult struct {
 	Challenge bool
 	Token     string

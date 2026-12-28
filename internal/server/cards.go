@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"time"
 
-	"registry3/internal/cards"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // CardsService — интерфейс доменных операций чтения и изменения карточек,

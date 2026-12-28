@@ -7,11 +7,14 @@ import (
 	"os"
 	"strings"
 
-	"registry3/internal/auth"
-	"registry3/internal/config"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/config"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
+
+// registryHeaderValue — ожидаемое значение заголовка X-Registry для не-GET запросов.
+const registryHeaderValue = "sim"
 
 // clientIPKey — тип ключа контекста запроса для хранения определённого IP клиента.
 type clientIPKey struct{}
@@ -51,7 +54,7 @@ func countRequests(next http.Handler) http.Handler {
 }
 
 // requireAuth возвращает middleware аутентификации для защищённых маршрутов /api/.
-// Извлекает хеш токена из cookie sim3, вызывает load и сохраняет полученного
+// Извлекает хеш токена из cookie sim_session, вызывает load и сохраняет полученного
 // актора с IP клиента в контексте запроса (contextWithActor).
 //
 // При ошибке загрузки следующий обработчик не вызывается, а ошибка преобразуется
@@ -77,8 +80,8 @@ func contextWithActor(ctx context.Context, actor core.Actor) context.Context {
 	return context.WithValue(ctx, actorKey{}, actor)
 }
 
-// sessionToken извлекает значение cookie sim3 из запроса r и возвращает его
-// SHA-256 хеш (auth.HashToken). Если запрос равен nil или cookie sim3 отсутствует,
+// sessionToken извлекает значение cookie sim_session из запроса r и возвращает его
+// SHA-256 хеш (auth.HashToken). Если запрос равен nil или cookie sim_session отсутствует,
 // возвращает пустую строку.
 func sessionToken(r *http.Request) string {
 	if r == nil {
@@ -131,13 +134,13 @@ func resolveClientIP(r *http.Request) string {
 }
 
 // requireRegistryHeader возвращает middleware, которое для не-GET запросов
-// требует заголовок X-Registry: 3 и пустой Origin либо Origin, совпадающий с
+// требует заголовок X-Registry: sim и пустой Origin либо Origin, совпадающий с
 // expectedOrigin. При несоответствии возвращает 403 с прежним текстом ошибки.
 func requireRegistryHeader(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			origin := r.Header.Get("Origin")
-			if r.Header.Get("X-Registry") != "3" || (origin != "" && origin != expectedOrigin(r)) {
+			if r.Header.Get("X-Registry") != registryHeaderValue || (origin != "" && origin != expectedOrigin(r)) {
 				httpapi.WriteError(w, httpapi.NewError(http.StatusForbidden, "Нет доступа к этой операции"))
 				return
 			}

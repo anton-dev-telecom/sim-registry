@@ -22,8 +22,8 @@ func TestImportsPackageBoundaries(t *testing.T) {
 	}
 	forbidden := []string{
 		"net/http",
-		"registry3/internal/httpapi",
-		"registry3/internal/server",
+		"github.com/anton-dev-telecom/sim-registry/internal/httpapi",
+		"github.com/anton-dev-telecom/sim-registry/internal/server",
 	}
 	fset := token.NewFileSet()
 	for _, file := range files {

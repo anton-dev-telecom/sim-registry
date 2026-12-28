@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // validTestRow возвращает корректную строку карточки для тестов прав и очистки.

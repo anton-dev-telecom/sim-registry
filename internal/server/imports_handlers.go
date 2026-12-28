@@ -5,10 +5,10 @@ import (
 	"io"
 	"net/http"
 
-	"registry3/internal/cards"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
-	"registry3/internal/imports"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/imports"
 )
 
 const (

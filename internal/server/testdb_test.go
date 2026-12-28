@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // stubCall записывает SQL-запрос и позиционные аргументы, полученные стабом БД.

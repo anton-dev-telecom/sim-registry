@@ -3,7 +3,7 @@ import subprocess,time,json,openpyxl,sys,io,httpx,os,concurrent.futures,statisti
 from pathlib import Path
 assert os.environ['PGDATABASE'].startswith('bench')
 base=os.environ['TEST_URL']+'/api/'
-h={'X-Registry':'3'}
+h={'X-Registry':'sim'}
 def new():
  c=httpx.Client(headers=h,timeout=240,trust_env=False)
  c.post(base+'login',json={'login':'admin','password':os.environ['TEST_PASSWORD']}).raise_for_status()

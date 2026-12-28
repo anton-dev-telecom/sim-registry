@@ -22,8 +22,8 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/xuri/excelize/v2"
 
-	"registry3/internal/cards"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 const allColumnsMapping = "[0,1,2,3,4,5,6,7,8,9,10,11,12]"

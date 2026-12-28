@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"registry3/internal/auth"
-	"registry3/internal/backups"
-	"registry3/internal/cards"
-	"registry3/internal/core"
-	"registry3/internal/imports"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/backups"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/imports"
 )
 
 // installFakePGDump устанавливает исполняемый скрипт PG_DUMP, который создаёт

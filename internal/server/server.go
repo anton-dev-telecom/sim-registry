@@ -12,11 +12,11 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	"registry3/internal/auth"
-	"registry3/internal/backups"
-	"registry3/internal/config"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/backups"
+	"github.com/anton-dev-telecom/sim-registry/internal/config"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // Connect opens the PostgreSQL pool in core.DB using PG* environment

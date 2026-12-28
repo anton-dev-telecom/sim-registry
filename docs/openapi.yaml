@@ -3,7 +3,7 @@ info:
   title: Реестр SIM
   version: 0.1.0
   description: Каждый запрос изменения и POST-запрос требует X-Registry со значением
-    3. Сеанс передаётся через cookie sim3. Доступ зависит от роли и подразделения.
+    sim. Сеанс передаётся через cookie sim_session. Доступ зависит от роли и подразделения.
 security:
 - session: []
 paths:
@@ -17,7 +17,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -94,7 +94,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -131,7 +131,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -168,7 +168,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -245,7 +245,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -282,7 +282,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -313,7 +313,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -342,7 +342,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -393,7 +393,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -448,7 +448,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -482,7 +482,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -518,7 +518,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -590,7 +590,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -623,7 +623,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -719,7 +719,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -768,7 +768,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -809,7 +809,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -859,7 +859,7 @@ paths:
         schema:
           type: string
           enum:
-          - '3'
+          - 'sim'
       responses:
         '200':
           description: Успешно
@@ -920,7 +920,7 @@ components:
   securitySchemes:
     session:
       type: apiKey
-      name: sim3
+      name: sim_session
       in: cookie
     metrics:
       type: http

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Layout and entrypoints
-- Go module `registry3` (Go 1.27.5). Root `package main` (`main.go`, `service_*.go`) only wires CLI commands, config, startup and Windows service; all other code lives under `internal/`.
+- Go module `github.com/anton-dev-telecom/sim-registry` (Go 1.27.5). Root `package main` (`main.go`, `service_*.go`) only wires CLI commands, config, startup and Windows service; all other code lives under `internal/`.
 - `internal/core` holds `Actor`, `Problem` with `Error`/`HTTPStatus`, `MapError`/`ToProblem`/`FromError`, shared DB handle (`DB`), `InTx` transaction/audit helper (`TxSession`, `WriteAudit`, sets `app.actor`/`app.ip`), counters and CLI panic helpers (`Check`/`Fail`/`Require`). It must not import `net/http`.
 - `internal/config` parses `sim.conf` and reads env settings. `internal/httpapi` contains transport helpers independent of domain packages: JSON decoding with body limit, JSON/text/error responses, `HandlerFunc`→`http.Handler` adapter, error mapper types and middleware (security headers, body limit, panic recovery).
 - `internal/server` has `Connect`, `Migrate`, `Serve`, the HTTP `Handler` built on `http.ServeMux` with method+path patterns, application middleware (counters, client IP, `X-Registry`/`Origin`, auth session middleware) and HTTP handlers/DTOs in `auth.go`, `cards.go`, `imports.go`, `backups.go` and `*_handlers.go`; it imports domain packages and maps returned errors via `core.MapError`. Unknown paths return 404 and known paths with an unsupported method return 405.
@@ -41,7 +41,7 @@
 ## API and domain conventions
 - User-facing strings (UI, API errors, audit actions, Excel headers, statuses, roles) are Russian; preserve wording when editing existing flows.
 - `internal/cards/cards.go` defines the 13 card fields as parallel `Fields` (Russian headers), `cols` (DB columns), and `Row` indices. Schema changes must stay aligned across migrations, validation, import/export, OpenAPI (`docs/openapi.yaml`), and UI.
-- API lives under `/api/`. Every mutating (non-GET) request must send `X-Registry: 3` and either no `Origin` or the exact expected origin; POST `/api/login` is the only unauthenticated route.
+- API lives under `/api/`. Sessions use the `sim_session` cookie. Every mutating (non-GET) request must send `X-Registry: sim` and either no `Origin` or the exact expected origin; POST `/api/login` is the only unauthenticated route.
 - HTTP handlers and domain services return `error` explicitly (normally `core.Problem{Code, Msg}` or normalized DB errors); `httpapi.Adapter` + `core.MapError` map PostgreSQL constraint/serialization errors to 409/400 and unknown errors to a safe 500 in `text/plain`. Panic/recover is only a defensive safety net (middleware and `InTx` rollback), not the normal error mechanism. Writes use `core.InTx` (sets `app.actor`/`app.ip`, which DB audit triggers read via `current_setting`), stay transactional, and record audit via `TxSession.Audit`/`TxSession.SetAction` in the same transaction. CLI/startup paths (`main.go`, `server.Connect/Migrate/Serve`, `auth.Bootstrap`, `backups.Schedule`/`MakeBackup`) may still use `core.Check`/`core.Fail`.
 - `audit_log` is intentionally protected by a trigger against UPDATE/DELETE/TRUNCATE; do not weaken it.
 - Excel import is staged: `/api/preview` (`stage=headers`, then mapping/mode; saved in `previews`) → `/api/apply` → `/api/undo`. Pre-import backups are controlled by `PRE_IMPORT_BACKUP` (default on); undo is rejected after subsequent edits.

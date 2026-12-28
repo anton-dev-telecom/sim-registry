@@ -13,9 +13,9 @@ import (
 	"github.com/lib/pq"
 	"golang.org/x/crypto/bcrypt"
 
-	"registry3/internal/auth"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // testSessionProblem возвращает ошибку 401 «Сеанс завершён», которую возвращает auth.LoadActor.
@@ -202,7 +202,7 @@ func TestRequireAuthMiddleware(t *testing.T) {
 	})
 }
 
-// TestSessionToken проверяет чтение cookie sim3 из HTTP-запроса и хеширование
+// TestSessionToken проверяет чтение cookie sim_session из HTTP-запроса и хеширование
 // её значения через auth.HashToken.
 func TestSessionToken(t *testing.T) {
 	cases := []struct {
@@ -214,13 +214,13 @@ func TestSessionToken(t *testing.T) {
 		{name: "nil request", nilReq: true, want: ""},
 		{name: "no cookies", want: ""},
 		{name: "unrelated cookie", cookies: []*http.Cookie{{Name: "other", Value: "secret"}}, want: ""},
-		{name: "sim3 cookie", cookies: []*http.Cookie{{Name: auth.CookieName, Value: "secret"}}, want: auth.HashToken("secret")},
+		{name: "sim_session cookie", cookies: []*http.Cookie{{Name: auth.CookieName, Value: "secret"}}, want: auth.HashToken("secret")},
 		{
-			name:    "sim3 among other cookies",
+			name:    "sim_session among other cookies",
 			cookies: []*http.Cookie{{Name: "other", Value: "x"}, {Name: auth.CookieName, Value: "raw-token"}},
 			want:    auth.HashToken("raw-token"),
 		},
-		{name: "empty sim3 value keeps legacy hash", cookies: []*http.Cookie{{Name: auth.CookieName, Value: ""}}, want: auth.HashToken("")},
+		{name: "empty sim_session value keeps legacy hash", cookies: []*http.Cookie{{Name: auth.CookieName, Value: ""}}, want: auth.HashToken("")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -314,7 +314,7 @@ func TestHandlerAuthIntegration(t *testing.T) {
 		useStubDB(t, cfg)
 		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"login":"admin","password":"secret"}`))
 		req.RemoteAddr = "203.0.113.77:4567"
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		rec := httptest.NewRecorder()
 		Handler(testAssets()).ServeHTTP(rec, req)
 

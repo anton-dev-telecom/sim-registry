@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"registry3/internal/auth"
-	"registry3/internal/config"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/config"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 var backupLock sync.Mutex

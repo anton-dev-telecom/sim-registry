@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"registry3/internal/cards"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // CardsHandlers содержит HTTP-обработчики маршрутов чтения карточек, сводки,

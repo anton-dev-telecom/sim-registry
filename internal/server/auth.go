@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"registry3/internal/auth"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // AuthService — интерфейс доменных операций аутентификации и администрирования,
@@ -99,7 +99,7 @@ type sessionRequest struct {
 
 // Login обрабатывает POST /api/login: разбирает JSON, вызывает сервис входа,
 // при challenge возвращает {"challenge": true} без cookie, иначе устанавливает
-// HttpOnly SameSite=Strict cookie sim3 на Path=/ без MaxAge/Expires и возвращает
+// HttpOnly SameSite=Strict cookie sim_session на Path=/ без MaxAge/Expires и возвращает
 // {"success": true}.
 func (h *AuthHandlers) Login(w http.ResponseWriter, r *http.Request) error {
 	var req loginRequest
@@ -138,7 +138,7 @@ func (h *AuthHandlers) Me(w http.ResponseWriter, r *http.Request) error {
 }
 
 // Logout обрабатывает POST /api/logout: удаляет текущий сеанс через сервис,
-// очищает cookie sim3 (MaxAge=-1, Path=/, HttpOnly) и возвращает {}.
+// очищает cookie sim_session (MaxAge=-1, Path=/, HttpOnly) и возвращает {}.
 func (h *AuthHandlers) Logout(w http.ResponseWriter, r *http.Request) error {
 	actor, err := requestActor(r)
 	if err != nil {

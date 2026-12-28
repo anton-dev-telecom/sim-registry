@@ -20,8 +20,8 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 
-	"registry3/internal/config"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/config"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // password derives an Argon2id hash of s with the given salt, formatted as

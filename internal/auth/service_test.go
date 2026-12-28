@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // assertProblem проверяет, что err содержит core.Problem с ожидаемыми кодом и сообщением.

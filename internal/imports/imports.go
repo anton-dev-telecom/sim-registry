@@ -14,10 +14,10 @@ import (
 	"github.com/lib/pq"
 	"github.com/xuri/excelize/v2"
 
-	"registry3/internal/backups"
-	"registry3/internal/cards"
-	"registry3/internal/config"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/backups"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/config"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 const (

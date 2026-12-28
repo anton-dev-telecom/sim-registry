@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"registry3/internal/backups"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/backups"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // BackupsService — интерфейс доменных операций резервного копирования и

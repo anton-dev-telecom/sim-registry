@@ -9,13 +9,13 @@ import (
 
 	"github.com/lib/pq"
 
-	"registry3/internal/config"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/config"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 const (
 	// CookieName — имя HttpOnly cookie с сырым токеном сеанса.
-	CookieName = "sim3"
+	CookieName = "sim_session"
 
 	// Live — SQL-условие активности сеанса: последняя активность не старше
 	// 30 минут и время создания не старше 12 часов.

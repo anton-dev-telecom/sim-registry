@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // healthz проверяет доступность PostgreSQL с таймаутом 2 секунды и возвращает

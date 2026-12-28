@@ -13,7 +13,7 @@
       },
       "targets": [
         {
-          "expr": "up{job=\"sim3\"}",
+          "expr": "up{job=\"sim-registry\"}",
           "refId": "A"
         }
       ]

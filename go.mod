@@ -1,4 +1,4 @@
-module registry3
+module github.com/anton-dev-telecom/sim-registry
 
 go 1.27.5
 

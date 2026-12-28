@@ -10,9 +10,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"registry3/internal/auth"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // testAssets возвращает тестовую файловую систему с OpenAPI и файлами UI.
@@ -205,7 +205,7 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 	for _, tc := range notFound {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(tc[0], tc[1], nil)
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s: status = %d, want 404", tc[0], tc[1], rec.Code)
@@ -345,7 +345,7 @@ func assertRouteDispatch(t *testing.T, spies, routes []apiRoute, called *[]strin
 	for _, route := range routes {
 		*called = nil
 		req := httptest.NewRequest(route.method, route.path, nil)
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		key := route.method + " " + route.path
@@ -370,7 +370,7 @@ func TestAPIAuthenticationFlow(t *testing.T) {
 				continue
 			}
 			req := httptest.NewRequest(route.method, route.path, nil)
-			req.Header.Set("X-Registry", "3")
+			req.Header.Set("X-Registry", "sim")
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			if rec.Code != http.StatusUnauthorized || rec.Body.String() != "Сеанс завершён\n" {
@@ -382,7 +382,7 @@ func TestAPIAuthenticationFlow(t *testing.T) {
 	t.Run("login does not require session", func(t *testing.T) {
 		useStubDB(t, &stubDBConfig{})
 		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader("{"))
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		rec := httptest.NewRecorder()
 		Handler(testAssets()).ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest || rec.Body.String() != "Неверный формат запроса\n" {
@@ -398,7 +398,7 @@ func TestAPIAuthenticationFlow(t *testing.T) {
 		t.Setenv("PASS_MIN", "14")
 		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
 		req.RemoteAddr = "203.0.113.10:4567"
-		req.AddCookie(&http.Cookie{Name: "sim3", Value: "session-token"})
+		req.AddCookie(&http.Cookie{Name: "sim_session", Value: "session-token"})
 		rec := httptest.NewRecorder()
 		Handler(testAssets()).ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {

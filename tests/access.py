@@ -27,7 +27,7 @@ run('users',dict(Login='guest3',Password=pwd,Role='Менеджер',Enabled=Tru
 run('roles',dict(name='Менеджер',rights=[]),'PUT',409)
 run('roles',dict(name='Менеджер',rights=['create','edit','audit'],existing=True),'PUT')
 run('users',dict(Login='guest3',Role='Менеджер',Enabled=True,Dept='Восток',Existing=True,Reset=True),'PUT')
-v=httpx.Client(headers={'X-Registry':'3'},trust_env=False)
+v=httpx.Client(headers={'X-Registry':'sim'},trust_env=False)
 run('login',dict(login='guest3',password=pwd+'!'),who=v)
 row=run('query',{'text':'9011111111'})['items'][0]
 run('history?id='+str(row['ID']),code=403,who=v)

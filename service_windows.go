@@ -7,8 +7,8 @@ import (
 
 	"golang.org/x/sys/windows/svc"
 
-	"registry3/internal/core"
-	"registry3/internal/server"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/server"
 )
 
 type runner struct{}

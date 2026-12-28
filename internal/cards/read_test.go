@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // TestCriteriaOperators проверяет построение WHERE/ORDER BY и аргументов для всех

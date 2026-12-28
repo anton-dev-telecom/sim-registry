@@ -10,7 +10,7 @@ import (
 
 	"github.com/lib/pq"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // Service реализует доменные операции чтения карточек, сводки, справочников

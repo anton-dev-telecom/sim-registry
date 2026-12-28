@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"registry3/internal/auth"
-	"registry3/internal/backups"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/backups"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // stubBackupsService — тестовая реализация BackupsService без обращения к БД.
@@ -402,7 +402,7 @@ func TestBackupsRoutesWithStubService(t *testing.T) {
 		case "POST /api/backup":
 			req = newAuthTestRequest(http.MethodPost, "/api/backup", "", "session-raw")
 		}
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		if _, err := req.Cookie(auth.CookieName); err != nil {
 			req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "session-raw"})
 		}

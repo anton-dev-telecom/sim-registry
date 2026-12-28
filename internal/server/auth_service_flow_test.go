@@ -18,9 +18,9 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 
-	"registry3/internal/auth"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // testTOTPCode вычисляет 6-значный TOTP-код для base32-секрета на текущем 30-секундном шаге.
@@ -35,7 +35,7 @@ func testTOTPCode(secret string) string {
 	return fmt.Sprintf("%06d", n%1000000)
 }
 
-// newAuthTestRequest создаёт запрос к API с заголовком X-Registry: 3 и cookie сеанса.
+// newAuthTestRequest создаёт запрос к API с заголовком X-Registry: sim и cookie сеанса.
 func newAuthTestRequest(method, path, body, rawToken string) *http.Request {
 	var r *http.Request
 	if body == "" {
@@ -43,7 +43,7 @@ func newAuthTestRequest(method, path, body, rawToken string) *http.Request {
 	} else {
 		r = httptest.NewRequest(method, path, strings.NewReader(body))
 	}
-	r.Header.Set("X-Registry", "3")
+	r.Header.Set("X-Registry", "sim")
 	if rawToken != "" {
 		r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: rawToken})
 	}

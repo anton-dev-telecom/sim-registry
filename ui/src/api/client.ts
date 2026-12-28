@@ -37,8 +37,8 @@ export async function request<T = unknown>(
     method: method || (body ? "POST" : "GET"),
     headers:
       body && !(body instanceof FormData)
-        ? { "X-Registry": "3", "Content-Type": "application/json" }
-        : { "X-Registry": "3" },
+        ? { "X-Registry": "sim", "Content-Type": "application/json" }
+        : { "X-Registry": "sim" },
     body: body instanceof FormData ? body : JSON.stringify(body),
   });
   if (!r.ok) {

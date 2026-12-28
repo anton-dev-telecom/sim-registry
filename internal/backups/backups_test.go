@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // unsetEnv removes key from the environment and restores its previous value

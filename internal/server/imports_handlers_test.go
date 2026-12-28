@@ -18,11 +18,11 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
-	"registry3/internal/auth"
-	"registry3/internal/cards"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
-	"registry3/internal/imports"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/imports"
 )
 
 // stubImportsService — тестовая реализация ImportsService без обращения к БД.
@@ -135,7 +135,7 @@ func newPreviewMultipartRequest(t *testing.T, method, path string, fields map[st
 	}
 	req := httptest.NewRequest(method, path, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-Registry", "3")
+	req.Header.Set("X-Registry", "sim")
 	return req
 }
 
@@ -1159,7 +1159,7 @@ func TestImportsRoutesWithStubService(t *testing.T) {
 		case "GET /api/batches":
 			req = newAuthTestRequest(http.MethodGet, "/api/batches", "", "session-raw")
 		}
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		if _, err := req.Cookie(auth.CookieName); err != nil {
 			req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "session-raw"})
 		}

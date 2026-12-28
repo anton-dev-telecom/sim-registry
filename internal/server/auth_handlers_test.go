@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"registry3/internal/auth"
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // stubAuthService — тестовая реализация AuthService без обращения к БД.
@@ -110,7 +110,7 @@ func serveAuthHandler(actor *core.Actor, h httpapi.HandlerFunc, req *http.Reques
 }
 
 // TestAuthLoginHandler проверяет POST /api/login: успешный вход, challenge,
-// разбор JSON, атрибуты cookie sim3 и маппинг ошибок сервиса.
+// разбор JSON, атрибуты cookie sim_session и маппинг ошибок сервиса.
 func TestAuthLoginHandler(t *testing.T) {
 	t.Run("success sets session cookie", func(t *testing.T) {
 		var got auth.LoginInput
@@ -136,7 +136,7 @@ func TestAuthLoginHandler(t *testing.T) {
 			t.Fatalf("LoginInput = %#v, want %#v", got, wantIn)
 		}
 		rawCookie := rec.Header().Get("Set-Cookie")
-		if rawCookie != "sim3=raw-session-token; Path=/; HttpOnly; SameSite=Strict" {
+		if rawCookie != "sim_session=raw-session-token; Path=/; HttpOnly; SameSite=Strict" {
 			t.Fatalf("Set-Cookie = %q", rawCookie)
 		}
 		cookies := rec.Result().Cookies()
@@ -263,7 +263,7 @@ func TestAuthMeHandler(t *testing.T) {
 }
 
 // TestAuthLogoutHandler проверяет POST /api/logout: передачу хеша токена в сервис,
-// очистку cookie sim3 с прежними атрибутами и отсутствие очистки при ошибке сервиса.
+// очистку cookie sim_session с прежними атрибутами и отсутствие очистки при ошибке сервиса.
 func TestAuthLogoutHandler(t *testing.T) {
 	actor := core.Actor{Login: "admin", Role: "Администратор", Rights: []string{"*"}}
 	h := NewAuthHandlers(stubAuthService{
@@ -281,7 +281,7 @@ func TestAuthLogoutHandler(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "{}\n" {
 		t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 	}
-	if raw := rec.Header().Get("Set-Cookie"); raw != "sim3=; Path=/; Max-Age=0; HttpOnly" {
+	if raw := rec.Header().Get("Set-Cookie"); raw != "sim_session=; Path=/; Max-Age=0; HttpOnly" {
 		t.Fatalf("Set-Cookie = %q", raw)
 	}
 	cookies := rec.Result().Cookies()

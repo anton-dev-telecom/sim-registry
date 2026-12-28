@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"registry3/internal/auth"
-	"registry3/internal/backups"
-	"registry3/internal/config"
-	"registry3/internal/core"
-	"registry3/internal/server"
+	"github.com/anton-dev-telecom/sim-registry/internal/auth"
+	"github.com/anton-dev-telecom/sim-registry/internal/backups"
+	"github.com/anton-dev-telecom/sim-registry/internal/config"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/server"
 )
 
 //go:embed all:ui/dist migrations docs/openapi.yaml

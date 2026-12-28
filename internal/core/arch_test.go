@@ -50,7 +50,7 @@ func TestArchitectureBoundaries(t *testing.T) {
 				if pkg.forbidHTTP && path == "net/http" {
 					t.Errorf("%s imports forbidden package %q", file, path)
 				}
-				if pkg.forbidHTTP && !isTest && (path == "registry3/internal/httpapi" || path == "registry3/internal/server") {
+				if pkg.forbidHTTP && !isTest && (path == "github.com/anton-dev-telecom/sim-registry/internal/httpapi" || path == "github.com/anton-dev-telecom/sim-registry/internal/server") {
 					t.Errorf("%s imports forbidden HTTP/server package %q", file, path)
 				}
 			}

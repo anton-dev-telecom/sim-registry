@@ -3,8 +3,8 @@ package server
 import (
 	"net/http"
 
-	"registry3/internal/backups"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/backups"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // BackupsHandlers содержит HTTP-обработчики системного статуса и резервного

@@ -12,8 +12,8 @@ import (
 
 	"github.com/lib/pq"
 
-	"registry3/internal/core"
-	"registry3/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
 // silenceLogs отключает стандартный журнал на время теста и восстанавливает его после.
@@ -44,7 +44,7 @@ func TestMutationRequiresRegistryHeaderAndOrigin(t *testing.T) {
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/cards", nil)
 	req.Host = "registry.example"
-	req.Header.Set("X-Registry", "3")
+	req.Header.Set("X-Registry", "sim")
 	req.Header.Set("Origin", "https://evil.example")
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -70,16 +70,17 @@ func TestRegistryAndOriginRules(t *testing.T) {
 	}{
 		{"get without headers passes middleware", http.MethodGet, "/api/me", "", "example.test", "", "", http.StatusUnauthorized},
 		{"head requires registry", http.MethodHead, "/api/me", "", "example.test", "", "", http.StatusForbidden},
-		{"head with registry passes middleware", http.MethodHead, "/api/me", "", "example.test", "3", "", http.StatusUnauthorized},
+		{"head with registry passes middleware", http.MethodHead, "/api/me", "", "example.test", "sim", "", http.StatusUnauthorized},
 		{"put without registry forbidden", http.MethodPut, "/api/users", "", "example.test", "", "", http.StatusForbidden},
+		{"legacy registry value forbidden", http.MethodPost, "/api/login", "", "example.test", "3", "", http.StatusForbidden},
 		{"wrong registry value forbidden", http.MethodPost, "/api/login", "", "example.test", "2", "", http.StatusForbidden},
-		{"empty origin allowed", http.MethodPost, "/api/login", "", "example.test", "3", "", http.StatusBadRequest},
-		{"default http origin allowed", http.MethodPost, "/api/login", "", "example.test", "3", "http://example.test", http.StatusBadRequest},
-		{"default https origin forbidden", http.MethodPost, "/api/login", "", "example.test", "3", "https://example.test", http.StatusForbidden},
-		{"public url without port allowed", http.MethodPost, "/api/login", "https://reg.example", "internal:38764", "3", "https://reg.example", http.StatusBadRequest},
-		{"public url trims port 80", http.MethodPost, "/api/login", "https://reg.example:80", "internal:38764", "3", "https://reg.example", http.StatusBadRequest},
-		{"public url mismatch forbidden", http.MethodPost, "/api/login", "https://reg.example:80", "reg.example", "3", "https://reg.example:80", http.StatusForbidden},
-		{"public url trailing slash preserved", http.MethodPost, "/api/login", "https://reg.example/", "internal", "3", "https://reg.example", http.StatusForbidden},
+		{"empty origin allowed", http.MethodPost, "/api/login", "", "example.test", "sim", "", http.StatusBadRequest},
+		{"default http origin allowed", http.MethodPost, "/api/login", "", "example.test", "sim", "http://example.test", http.StatusBadRequest},
+		{"default https origin forbidden", http.MethodPost, "/api/login", "", "example.test", "sim", "https://example.test", http.StatusForbidden},
+		{"public url without port allowed", http.MethodPost, "/api/login", "https://reg.example", "internal:38764", "sim", "https://reg.example", http.StatusBadRequest},
+		{"public url trims port 80", http.MethodPost, "/api/login", "https://reg.example:80", "internal:38764", "sim", "https://reg.example", http.StatusBadRequest},
+		{"public url mismatch forbidden", http.MethodPost, "/api/login", "https://reg.example:80", "reg.example", "sim", "https://reg.example:80", http.StatusForbidden},
+		{"public url trailing slash preserved", http.MethodPost, "/api/login", "https://reg.example/", "internal", "sim", "https://reg.example", http.StatusForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,7 +175,7 @@ func TestLimitBody413(t *testing.T) {
 	t.Run("known content length rejected with 413", func(t *testing.T) {
 		callsBefore, failuresBefore := core.Calls.Load(), core.Failures.Load()
 		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader("{}"))
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		req.ContentLength = httpapi.DefaultMaxBodySize + 1
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -195,7 +196,7 @@ func TestLimitBody413(t *testing.T) {
 		// возвращает *http.MaxBytesError при чтении сверх лимита.
 		payload := `{"login":"` + strings.Repeat("a", httpapi.DefaultMaxBodySize) + `"}`
 		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(payload))
-		req.Header.Set("X-Registry", "3")
+		req.Header.Set("X-Registry", "sim")
 		req.ContentLength = -1
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -278,7 +279,7 @@ func TestRequestCounters(t *testing.T) {
 	// Успешный GET /api/me с cookie активного сеанса.
 	rec := httptest.NewRecorder()
 	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	meReq.AddCookie(&http.Cookie{Name: "sim3", Value: "session-token"})
+	meReq.AddCookie(&http.Cookie{Name: "sim_session", Value: "session-token"})
 	h.ServeHTTP(rec, meReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("me status = %d", rec.Code)

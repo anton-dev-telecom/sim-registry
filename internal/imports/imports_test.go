@@ -11,8 +11,8 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
-	"registry3/internal/cards"
-	"registry3/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/cards"
+	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
 // requireProblem проверяет, что err является core.Problem с ожидаемыми кодом и
