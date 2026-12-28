@@ -23,8 +23,8 @@ type apiRoute struct {
 }
 
 // apiRoutes возвращает полную таблицу маршрутов /api/ с реализациями сервисов
-// по умолчанию (auth.Service, cards.Service, imports.Service и backups.Service),
-// получающими core.DB как явную зависимость.
+// по умолчанию (auth.Service, cards.Service, imports.Service и backups.Service
+// для системного статуса), получающими core.DB как явную зависимость.
 func apiRoutes() []apiRoute {
 	return apiRoutesWithServices(
 		auth.Service{DB: core.DB},
@@ -44,10 +44,11 @@ func apiRoutesWithAuth(svc AuthService) []apiRoute {
 // apiRoutesWithServices возвращает полную таблицу маршрутов /api/ с сервисами
 // authSvc, cardsSvc, importsSvc и backupsSvc для соответствующих обработчиков
 // (при nil используются auth.Service{}, cards.Service{}, imports.Service{} и
-// backups.Service{}). Все маршруты зарегистрированы напрямую; только
-// POST /api/login и GET /api/setup не требуют сеанса. GET /api/setup в обычном
-// режиме всегда возвращает {"required":false}; POST /api/setup здесь не
-// регистрируется и получает 405 (см. SetupHandler для режима настройки).
+// backups.Service{}; backupsSvc обслуживает только системный статус). Все
+// маршруты зарегистрированы напрямую; только POST /api/login и GET /api/setup
+// не требуют сеанса. GET /api/setup в обычном режиме всегда возвращает
+// {"required":false}; POST /api/setup здесь не регистрируется и получает 405
+// (см. SetupHandler для режима настройки).
 func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService, backupsSvc BackupsService) []apiRoute {
 	authHandlers := NewAuthHandlers(authSvc)
 	cardsHandlers := NewCardsHandlers(cardsSvc)
@@ -82,7 +83,6 @@ func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSv
 		{method: http.MethodPut, path: "/api/roles", handler: authHandlers.SaveRole, auth: true},
 		{method: http.MethodDelete, path: "/api/sessions", handler: authHandlers.RevokeSession, auth: true},
 		{method: http.MethodGet, path: "/api/system", handler: backupsHandlers.System, auth: true},
-		{method: http.MethodPost, path: "/api/backup", handler: backupsHandlers.Backup, auth: true},
 	}
 }
 

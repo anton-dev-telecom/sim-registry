@@ -8,15 +8,12 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
 
-// BackupsService — интерфейс доменных операций резервного копирования и
-// системного статуса, используемый HTTP-обработчиками. Реализацией по
-// умолчанию является backups.Service; в юнит-тестах подменяется заглушкой без
-// обращения к БД.
+// BackupsService — интерфейс доменной операции системного статуса, используемый
+// HTTP-обработчиками. Реализацией по умолчанию является backups.Service; в
+// юнит-тестах подменяется заглушкой без обращения к БД.
 type BackupsService interface {
 	// System возвращает системный статус и список резервных копий (требует права администратора).
 	System(ctx context.Context, actor core.Actor) (backups.SystemStatus, error)
-	// Backup создаёт немедленную резервную копию и возвращает её имя (требует права администратора).
-	Backup(ctx context.Context, actor core.Actor) (backups.BackupResult, error)
 }
 
 // systemCopyDTO — DTO файла резервной копии в ответе GET /api/system.
@@ -39,11 +36,6 @@ type systemResponse struct {
 	Errors     int64           `json:"errors"`
 	Uptime     string          `json:"uptime"`
 	Pool       int             `json:"pool"`
-}
-
-// backupResponse — DTO ответа POST /api/backup: имя созданного файла копии.
-type backupResponse struct {
-	Name string `json:"name"`
 }
 
 // newSystemResponse преобразует доменный системный статус в DTO ответа,

@@ -7,8 +7,7 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
-// BackupsHandlers содержит HTTP-обработчики системного статуса и резервного
-// копирования.
+// BackupsHandlers содержит HTTP-обработчик системного статуса.
 type BackupsHandlers struct {
 	service BackupsService
 }
@@ -40,22 +39,4 @@ func (h *BackupsHandlers) System(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, newSystemResponse(status))
-}
-
-// Backup обрабатывает POST /api/backup: извлекает актора, проверяет права
-// администратора (RequireAdmin, 403), не требуя тела запроса, создаёт резервную
-// копию через сервис и возвращает JSON {"name":"<файл>"}.
-func (h *BackupsHandlers) Backup(w http.ResponseWriter, r *http.Request) error {
-	actor, err := requestActor(r)
-	if err != nil {
-		return err
-	}
-	if err := backups.RequireAdmin(actor); err != nil {
-		return err
-	}
-	res, err := h.service.Backup(r.Context(), actor)
-	if err != nil {
-		return err
-	}
-	return httpapi.WriteJSON(w, http.StatusOK, backupResponse{Name: res.Name})
 }

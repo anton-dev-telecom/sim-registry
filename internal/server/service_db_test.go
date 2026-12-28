@@ -171,13 +171,12 @@ func TestImportsServiceUsesInjectedDB(t *testing.T) {
 }
 
 // TestBackupsServiceUsesInjectedDB проверяет backups.Service с явно переданным
-// *sql.DB при core.DB == nil для системного статуса и создания копии администратором
+// *sql.DB при core.DB == nil для системного статуса
 // и отказ 403 для актора только с правом "backup".
 func TestBackupsServiceUsesInjectedDB(t *testing.T) {
 	withoutGlobalDB(t)
 	ctx := context.Background()
 	t.Setenv("BACKUP_DIR", t.TempDir())
-	installFakePGDump(t)
 	actor := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"*"}}
 	cfg := &stubDBConfig{queryRowsByMatch: map[string][][]driver.Value{
 		"SELECT current_setting": {{"16.4", int64(4096)}},
@@ -189,11 +188,6 @@ func TestBackupsServiceUsesInjectedDB(t *testing.T) {
 		t.Fatal("System allowed actor with only backup right")
 	} else if p, ok := err.(core.Problem); !ok || p.Code != 403 {
 		t.Fatalf("System error for backup-only actor = %v, want 403 Problem", err)
-	}
-	if _, err := svc.Backup(ctx, backupOnly); err == nil {
-		t.Fatal("Backup allowed actor with only backup right")
-	} else if p, ok := err.(core.Problem); !ok || p.Code != 403 {
-		t.Fatalf("Backup error for backup-only actor = %v, want 403 Problem", err)
 	}
 	if len(cfg.recordedQueries()) != 0 || len(cfg.recordedExecs()) != 0 {
 		t.Fatal("backup-only actor must not reach DB")
@@ -210,17 +204,6 @@ func TestBackupsServiceUsesInjectedDB(t *testing.T) {
 	}
 	if len(cfg.recordedQueries()) != 1 {
 		t.Fatalf("queries = %d, want 1", len(cfg.recordedQueries()))
-	}
-	res, err := svc.Backup(ctx, actor)
-	if err != nil {
-		t.Fatalf("Backup: %v", err)
-	}
-	if !strings.HasPrefix(res.Name, "SIM-") || !strings.HasSuffix(res.Name, ".dump") {
-		t.Fatalf("backup name = %q", res.Name)
-	}
-	audit := assertExecQuery(t, cfg.recordedExecs(), "INSERT INTO audit_log(actor,ip,action,detail)")
-	if len(audit.args) != 3 || audit.args[0] != "admin" || audit.args[1] != "127.0.0.1" || audit.args[2] != res.Name {
-		t.Fatalf("backup audit args = %v", audit.args)
 	}
 }
 

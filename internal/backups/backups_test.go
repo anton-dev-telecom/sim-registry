@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -75,17 +74,13 @@ func TestMakeBackupAlreadyRunning(t *testing.T) {
 	}
 }
 
-// TestBackupLockedReturnsError проверяет, что CreateBackup и Service.Backup
-// возвращают 400 Problem о занятой блокировке без обращения к БД.
+// TestBackupLockedReturnsError проверяет, что CreateBackup
+// возвращает 400 Problem о занятой блокировке без обращения к БД.
 func TestBackupLockedReturnsError(t *testing.T) {
 	backupLock.Lock()
 	defer backupLock.Unlock()
 
 	_, err := CreateBackup(context.Background(), "tester", "127.0.0.1")
-	requireBackupProblem(t, err, 400, "Уже создаётся копия. Повторите позже")
-
-	global := core.Actor{Login: "admin", Rights: []string{"*"}}
-	_, err = (Service{}).Backup(context.Background(), global)
 	requireBackupProblem(t, err, 400, "Уже создаётся копия. Повторите позже")
 }
 
@@ -101,30 +96,6 @@ func TestMakeBackupFailure(t *testing.T) {
 	if p.Code != 400 || p.Msg != "Копия не создана. Проверьте pg_dump, доступ к БД и каталогу." {
 		t.Fatalf("failed MakeBackup panic = %#v", p)
 	}
-}
-
-// TestServiceBackupPgDumpFailure проверяет, что Service.Backup возвращает
-// ошибку 400 с пользовательским сообщением при сбое pg_dump без обращения к БД.
-func TestServiceBackupPgDumpFailure(t *testing.T) {
-	t.Setenv("BACKUP_DIR", t.TempDir())
-	t.Setenv("PG_DUMP", "false")
-	global := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"*"}}
-	_, err := (Service{}).Backup(context.Background(), global)
-	requireBackupProblem(t, err, 400, "Копия не создана. Проверьте pg_dump, доступ к БД и каталогу.")
-}
-
-// TestServiceBackupFilesystemError проверяет, что ошибка файловой системы
-// (BACKUP_DIR указывает на обычный файл) нормализуется в 500 без деталей.
-func TestServiceBackupFilesystemError(t *testing.T) {
-	dir := t.TempDir()
-	notDir := filepath.Join(dir, "not-a-directory")
-	if err := os.WriteFile(notDir, []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("BACKUP_DIR", notDir)
-	global := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"*"}}
-	_, err := (Service{}).Backup(context.Background(), global)
-	requireBackupProblem(t, err, 500, core.ErrMsgInternal)
 }
 
 // TestRequireAdmin проверяет проверку прав администратора (Dept == "" и
@@ -150,8 +121,8 @@ func TestRequireAdmin(t *testing.T) {
 	}
 }
 
-// TestServiceGuardsWithoutDB проверяет, что Service.Backup и Service.System
-// отклоняют актора без прав администратора (в том числе с правом "backup")
+// TestServiceGuardsWithoutDB проверяет, что Service.System
+// отклоняет актора без прав администратора (в том числе с правом "backup")
 // ошибкой 403 до обращения к БД и файловой системе.
 func TestServiceGuardsWithoutDB(t *testing.T) {
 	ctx := context.Background()
@@ -160,10 +131,7 @@ func TestServiceGuardsWithoutDB(t *testing.T) {
 		{Login: "guest", Dept: "Отдел", Rights: []string{"*"}},
 		{Login: "backup-only", Rights: []string{"backup"}},
 	} {
-		_, err := svc.Backup(ctx, actor)
-		requireBackupProblem(t, err, 403, "Нет доступа к этой операции")
-
-		_, err = svc.System(ctx, actor)
+		_, err := svc.System(ctx, actor)
 		requireBackupProblem(t, err, 403, "Нет доступа к этой операции")
 	}
 }

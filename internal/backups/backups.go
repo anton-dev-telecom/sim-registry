@@ -21,11 +21,6 @@ import (
 
 var backupLock sync.Mutex
 
-// BackupResult — результат создания резервной копии: имя созданного .dump-файла.
-type BackupResult struct {
-	Name string
-}
-
 // Copy — описание существующего .dump-файла резервной копии в BACKUP_DIR.
 type Copy struct {
 	Name  string
@@ -87,8 +82,8 @@ func CreateBackup(ctx context.Context, actor, ip string) (string, error) {
 // Возвращает имя файла либо ошибку: 400 «Уже создаётся копия. Повторите позже»
 // при занятой блокировке, 400 с сообщением о pg_dump при сбое команды и
 // нормализованную через core.ToProblem ошибку ФС/БД (500 без деталей) в
-// остальных случаях. Используется HTTP-путём (Service.Backup, imports.Apply),
-// планировщиком Schedule и CLI через паникующую обёртку MakeBackup.
+// остальных случаях. Используется копией перед импортом (imports.Apply) и
+// планировщиком Schedule через CreateBackup, а также CLI через MakeBackup.
 func CreateBackupWithDB(ctx context.Context, db *sql.DB, actor, ip string) (string, error) {
 	if !backupLock.TryLock() {
 		return "", core.Problem{Code: 400, Msg: "Уже создаётся копия. Повторите позже"}
@@ -121,8 +116,8 @@ func CreateBackupWithDB(ctx context.Context, db *sql.DB, actor, ip string) (stri
 }
 
 // MakeBackup создаёт резервную копию через CreateBackup и возвращает имя
-// файла. Это совместимая паникующая обёртка только для CLI; HTTP-путь и
-// планировщик вызывают CreateBackup/Service.Backup и обрабатывают ошибку явно.
+// файла. Это паникующая обёртка только для CLI; планировщик и копия перед
+// импортом вызывают CreateBackup/CreateBackupWithDB и обрабатывают ошибку явно.
 // При ошибке паникует значением error (core.Problem для блокировки и сбоя
 // pg_dump, нормализованная ошибка для ФС/БД).
 func MakeBackup(actor, ip string) string {
@@ -131,20 +126,6 @@ func MakeBackup(actor, ip string) string {
 		panic(err)
 	}
 	return name
-}
-
-// Backup создаёт немедленную резервную копию от имени actor и возвращает её
-// имя. Требует права администратора (RequireAdmin, 403 без обращения к БД)
-// и возвращает ошибки через error без записи HTTP-ответа.
-func (svc Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, error) {
-	if err := RequireAdmin(actor); err != nil {
-		return BackupResult{}, err
-	}
-	name, err := CreateBackupWithDB(ctx, svc.db(), actor.Login, actor.IP)
-	if err != nil {
-		return BackupResult{}, err
-	}
-	return BackupResult{Name: name}, nil
 }
 
 // System возвращает системный статус: версию приложения, версию PostgreSQL,

@@ -248,14 +248,14 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 }
 
 // TestAPIRouteTable проверяет полноту и согласованность таблицы маршрутов /api/:
-// все 29 сочетаний метод+путь уникальны, обработчики заданы, публичны только
-// POST /api/login и GET /api/setup, все 29 маршрутов (9 auth, 1 setup,
-// 7 read cards, 5 write cards/catalog, 5 imports и 2 backups/system)
+// все 28 сочетаний метод+путь уникальны, обработчики заданы, публичны только
+// POST /api/login и GET /api/setup, все 28 маршрутов (9 auth, 1 setup,
+// 7 read cards, 5 write cards/catalog, 5 imports и 1 system)
 // используют HTTP-обработчики напрямую.
 func TestAPIRouteTable(t *testing.T) {
 	routes := apiRoutes()
-	if len(routes) != 29 {
-		t.Fatalf("len(apiRoutes()) = %d, want 29", len(routes))
+	if len(routes) != 28 {
+		t.Fatalf("len(apiRoutes()) = %d, want 28", len(routes))
 	}
 	migratedRoutes := map[string]bool{
 		"POST /api/login":      true,
@@ -286,7 +286,6 @@ func TestAPIRouteTable(t *testing.T) {
 		"POST /api/undo":       true,
 		"GET /api/batches":     true,
 		"GET /api/system":      true,
-		"POST /api/backup":     true,
 	}
 	seen := make(map[string]bool, len(routes))
 	publicCount := 0
