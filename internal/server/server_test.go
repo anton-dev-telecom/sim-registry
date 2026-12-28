@@ -198,6 +198,8 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 		{http.MethodPost, "/api/me/"},
 		{http.MethodGet, "/api/login/"},
 		{http.MethodPost, "/api/login/"},
+		{http.MethodGet, "/api/setup/"},
+		{http.MethodPost, "/api/setup/"},
 		{http.MethodPost, "/healthz/"},
 		{http.MethodGet, "/healthz/"},
 		{http.MethodGet, "/openapi.yaml/"},
@@ -223,6 +225,8 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 		{http.MethodPost, "/", "GET, HEAD"},
 		{http.MethodPost, "/app.js", "GET, HEAD"},
 		{http.MethodGet, "/api/login", "POST"},
+		{http.MethodPost, "/api/setup", "GET, HEAD"},
+		{http.MethodPut, "/api/setup", "GET, HEAD"},
 		{http.MethodPost, "/api/me", "GET, HEAD"},
 		{http.MethodDelete, "/api/cards", "POST, PUT"},
 		{http.MethodPut, "/api/catalog", "DELETE, GET, HEAD, POST"},
@@ -244,16 +248,18 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 }
 
 // TestAPIRouteTable проверяет полноту и согласованность таблицы маршрутов /api/:
-// все 28 сочетаний метод+путь уникальны, обработчики заданы, публичен только /api/login,
-// все 28 маршрутов (9 auth, 7 read cards, 5 write cards/catalog, 5 imports и
-// 2 backups/system) используют HTTP-обработчики напрямую.
+// все 29 сочетаний метод+путь уникальны, обработчики заданы, публичны только
+// POST /api/login и GET /api/setup, все 29 маршрутов (9 auth, 1 setup,
+// 7 read cards, 5 write cards/catalog, 5 imports и 2 backups/system)
+// используют HTTP-обработчики напрямую.
 func TestAPIRouteTable(t *testing.T) {
 	routes := apiRoutes()
-	if len(routes) != 28 {
-		t.Fatalf("len(apiRoutes()) = %d, want 28", len(routes))
+	if len(routes) != 29 {
+		t.Fatalf("len(apiRoutes()) = %d, want 29", len(routes))
 	}
 	migratedRoutes := map[string]bool{
 		"POST /api/login":      true,
+		"GET /api/setup":       true,
 		"GET /api/me":          true,
 		"POST /api/logout":     true,
 		"POST /api/password":   true,
@@ -301,13 +307,13 @@ func TestAPIRouteTable(t *testing.T) {
 		seen[key] = true
 		if !route.auth {
 			publicCount++
-			if key != "POST /api/login" {
+			if key != "POST /api/login" && key != "GET /api/setup" {
 				t.Errorf("unexpected public route %s", key)
 			}
 		}
 	}
-	if publicCount != 1 {
-		t.Fatalf("public routes = %d, want 1", publicCount)
+	if publicCount != 2 {
+		t.Fatalf("public routes = %d, want 2", publicCount)
 	}
 	if len(seen) != len(migratedRoutes) {
 		t.Fatalf("registered routes = %d, want %d", len(seen), len(migratedRoutes))
@@ -360,7 +366,8 @@ func assertRouteDispatch(t *testing.T, spies, routes []apiRoute, called *[]strin
 
 // TestAPIAuthenticationFlow проверяет текущий поток аутентификации: защищённые
 // маршруты проходят через middleware requireAuth (401 без сеанса), GET /api/me
-// возвращает JSON актора при активном сеансе, а POST /api/login не требует сеанса.
+// возвращает JSON актора при активном сеансе, а POST /api/login и GET /api/setup
+// не требуют сеанса.
 func TestAPIAuthenticationFlow(t *testing.T) {
 	t.Run("protected routes require session", func(t *testing.T) {
 		useStubDB(t, &stubDBConfig{})

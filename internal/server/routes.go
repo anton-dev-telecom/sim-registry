@@ -45,7 +45,9 @@ func apiRoutesWithAuth(svc AuthService) []apiRoute {
 // authSvc, cardsSvc, importsSvc и backupsSvc для соответствующих обработчиков
 // (при nil используются auth.Service{}, cards.Service{}, imports.Service{} и
 // backups.Service{}). Все маршруты зарегистрированы напрямую; только
-// POST /api/login не требует сеанса.
+// POST /api/login и GET /api/setup не требуют сеанса. GET /api/setup в обычном
+// режиме всегда возвращает {"required":false}; POST /api/setup здесь не
+// регистрируется и получает 405 (см. SetupHandler для режима настройки).
 func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSvc ImportsService, backupsSvc BackupsService) []apiRoute {
 	authHandlers := NewAuthHandlers(authSvc)
 	cardsHandlers := NewCardsHandlers(cardsSvc)
@@ -53,6 +55,7 @@ func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSv
 	backupsHandlers := NewBackupsHandlers(backupsSvc)
 	return []apiRoute{
 		{method: http.MethodPost, path: "/api/login", handler: authHandlers.Login, auth: false},
+		{method: http.MethodGet, path: "/api/setup", handler: normalSetupStatus, auth: false},
 		{method: http.MethodGet, path: "/api/me", handler: authHandlers.Me, auth: true},
 		{method: http.MethodPost, path: "/api/logout", handler: authHandlers.Logout, auth: true},
 		{method: http.MethodPost, path: "/api/password", handler: authHandlers.ChangePassword, auth: true},
