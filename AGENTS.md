@@ -19,7 +19,24 @@
 - Application version source is `version.txt` (`0.1.0`); `internal/version` defines `var Version = "dev"`. Makefile sets `VERSION := $(shell cat version.txt)` and `LDFLAGS := -s -w -X github.com/anton-dev-telecom/sim-registry/internal/version.Version=$(VERSION)` and passes `-ldflags="$(LDFLAGS)"` in all build targets (`build`, `build-windows`, `publish`). Plain `go build` leaves `version.Version` as `dev`.
 - Binaries go to `build/` (gitignored): `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/anton-dev-telecom/sim-registry/internal/version.Version=$(cat version.txt)" -o build/sim-register .` (or just use `make build`); Windows: same with `GOOS=windows` and output `build/SimRegister.exe`.
 - Rebuild UI before producing a binary whenever `ui/` changed, since the binary embeds `ui/dist/`. `make build` / `make build-windows` do this automatically (`ui` target installs deps if missing and runs `npm run build`). Go itself has no pre-build hook; always use `make build` or run `(cd ui && npm run build)` before `go build`.
-- No CI config exists.
+- Build with `make build` (Linux) or `make build-windows` (Windows). `make publish` builds packages into `build/publish/`. Every target embeds `version.txt` through `LDFLAGS`. Verify the version with `./build/sim-register version`. The command prints `SIM Register <version>` without `sim.conf` or PostgreSQL. Plain `go build` leaves the version `dev`.
+- GitHub Actions has one workflow: `.github/workflows/release-please.yml` (`googleapis/release-please-action@v4`). It runs on `push` to `master` and on manual `workflow_dispatch`. It has permissions `contents: write`, `pull-requests: write` and `issues: write`. No CI workflow runs tests, lint or builds on pull requests.
+
+## Versioning and releases
+- Follow Semantic Versioning (SemVer) in `MAJOR.MINOR.PATCH` format. `version.txt` is the single source of truth. Do not edit `version.txt` or `CHANGELOG.md` by hand. Do not create release tags by hand. Only release-please creates `CHANGELOG.md`, tags (`v<version>`) and GitHub Releases.
+- Write every commit message in Conventional Commits format: `<type>[<scope>][!]: <description>`. Use lowercase types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `build` or `ci`. Mark breaking changes with `!` before `:` or a `BREAKING CHANGE:` footer. `feat` bumps minor and `fix` bumps patch. With `bump-minor-pre-major: true`, breaking changes bump minor before `1.0.0` and major from `1.0.0` onward. Other types alone do not trigger a release.
+- The release-please configuration lives in `release-please-config.json` and `.release-please-manifest.json`. Package `"."` uses `release-type: "simple"`, `initial-version: "0.1.0"` and `bump-minor-pre-major: true`. The `extra-files` list updates `ui/package.json` (`$.version`), `ui/package-lock.json` (`$.version` and `$.packages[""].version`) and `docs/openapi.yaml` (`$.info.version`). `.markdownlint-cli2.yaml` excludes `CHANGELOG.md` from markdownlint.
+- In GitHub, enable «Allow GitHub Actions to create and approve pull requests» once. Find it in repository settings under Actions, General and Workflow permissions. Do this before the first release.
+- Release order:
+  1. Merge or push Conventional Commits into `master`.
+  2. Wait for the `release-please` workflow run in GitHub Actions.
+  3. Open the release PR created by release-please.
+  4. Review `CHANGELOG.md` and `version.txt` in the PR.
+  5. Check that `ui/package.json`, `ui/package-lock.json` and `docs/openapi.yaml` match `version.txt`.
+  6. Merge the release PR into `master`.
+  7. Confirm that release-please created tag `v<version>` and the GitHub Release.
+  8. Confirm that `.release-please-manifest.json` maps `"."` to the released version.
+  9. For the first release, verify tag `v0.1.0` and manifest value `0.1.0`.
 
 ## Integration tests
 - `tests/*.py` are not unit tests and are not safe against real data: they mutate a freshly initialized database.
