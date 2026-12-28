@@ -137,15 +137,15 @@ func RequireImportRight(actor core.Actor) error {
 	return nil
 }
 
-// RequireUndoRights проверяет глобальные права, необходимые для отката
-// загрузки: отсутствие подразделения (dept == "") и права "backup", "import",
-// "edit", "archive", "icc". При их отсутствии возвращает ошибку 403
+// RequireUndoRights проверяет права, необходимые для отката загрузки:
+// полный охват (отсутствие подразделения, dept == "") и право "import", а также
+// права "edit", "archive" и "icc". При их отсутствии возвращает ошибку 403
 // «Нет доступа к этой операции».
 func RequireUndoRights(actor core.Actor) error {
-	if err := cards.RequireGlobal(actor, "backup"); err != nil {
+	if err := cards.RequireGlobal(actor, "import"); err != nil {
 		return err
 	}
-	if !cards.Can(actor, "import") || !cards.Can(actor, "edit") || !cards.Can(actor, "archive") || !cards.Can(actor, "icc") {
+	if !cards.Can(actor, "edit") || !cards.Can(actor, "archive") || !cards.Can(actor, "icc") {
 		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
 	return nil
@@ -481,8 +481,8 @@ func (svc Service) Batches(ctx context.Context, actor core.Actor) ([]Batch, erro
 	return list, nil
 }
 
-// Undo откатывает загрузку POST /api/undo. Требует глобальные права "backup",
-// "import", "edit", "archive", "icc" (403). В одной транзакции core.InTx
+// Undo откатывает загрузку POST /api/undo. Требует полного охвата (dept == "")
+// и прав "import", "edit", "archive", "icc" (403). В одной транзакции core.InTx
 // отмечает загрузку отменённой, читает audit_log по batch, выполняет
 // cards.Action, мягко удаляет добавленные записи с проверкой версий (400
 // «После импорта записи менялись. Откат отменён полностью» при расхождении),

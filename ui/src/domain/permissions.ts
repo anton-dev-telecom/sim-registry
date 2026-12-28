@@ -16,5 +16,4 @@ export const perms: D = {
   export: "Выгрузка Excel",
   audit: "Журнал действий",
   catalog: "Справочники",
-  backup: "Резервирование и откат",
 };

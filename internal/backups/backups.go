@@ -66,11 +66,11 @@ func (svc Service) db() *sql.DB {
 // backupDir returns BACKUP_DIR or "backups" when unset.
 func backupDir() string { return config.Env("BACKUP_DIR", "backups") }
 
-// RequireBackupRight возвращает ошибку 403 «Нет доступа к этой операции»,
+// RequireAdmin возвращает ошибку 403 «Нет доступа к этой операции»,
 // если актор ограничен подразделением (Dept != "") или не обладает глобальным
-// правом "backup" (либо "*").
-func RequireBackupRight(actor core.Actor) error {
-	return auth.RequireGlobal(actor, "backup")
+// правом "*" (не является администратором).
+func RequireAdmin(actor core.Actor) error {
+	return auth.RequireGlobal(actor, "*")
 }
 
 // CreateBackup создаёт резервную копию через CreateBackupWithDB и core.DB.
@@ -134,10 +134,10 @@ func MakeBackup(actor, ip string) string {
 }
 
 // Backup создаёт немедленную резервную копию от имени actor и возвращает её
-// имя. Требует глобальное право "backup" (403 без обращения к БД) и возвращает
-// ошибки через error без записи HTTP-ответа.
+// имя. Требует права администратора (RequireAdmin, 403 без обращения к БД)
+// и возвращает ошибки через error без записи HTTP-ответа.
 func (svc Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, error) {
-	if err := RequireBackupRight(actor); err != nil {
+	if err := RequireAdmin(actor); err != nil {
 		return BackupResult{}, err
 	}
 	name, err := CreateBackupWithDB(ctx, svc.db(), actor.Login, actor.IP)
@@ -150,11 +150,11 @@ func (svc Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, 
 // System возвращает системный статус: версию приложения, версию PostgreSQL,
 // размер БД, список .dump-файлов в BACKUP_DIR (пустой список — не-nil срез),
 // время BACKUP_TIME (по умолчанию "02:00"), счётчики запросов/ошибок, аптайм
-// с округлением до секунд и число открытых соединений пула. Требует глобальное
-// право "backup" (403 без обращения к БД); ошибки БД и файловой системы
-// нормализуются через core.ToProblem без раскрытия деталей.
+// с округлением до секунд и число открытых соединений пула. Требует права
+// администратора (RequireAdmin, 403 без обращения к БД); ошибки БД и файловой
+// системы нормализуются через core.ToProblem без раскрытия деталей.
 func (svc Service) System(ctx context.Context, actor core.Actor) (SystemStatus, error) {
-	if err := RequireBackupRight(actor); err != nil {
+	if err := RequireAdmin(actor); err != nil {
 		return SystemStatus{}, err
 	}
 	if ctx == nil {

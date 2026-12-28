@@ -86,8 +86,8 @@ func TestImportRequiresRights(t *testing.T) {
 	}
 }
 
-// TestUndoRequiresRights проверяет, что Undo требует глобальный доступ и права
-// backup, import, edit, archive, icc до обращения к БД.
+// TestUndoRequiresRights проверяет, что Undo требует полный охват и права
+// import, edit, archive, icc до обращения к БД.
 func TestUndoRequiresRights(t *testing.T) {
 	ctx := context.Background()
 	var svc Service
@@ -98,10 +98,13 @@ func TestUndoRequiresRights(t *testing.T) {
 	err = svc.Undo(ctx, core.Actor{Login: "operator", Dept: "Отдел", Rights: []string{"*"}}, UndoInput{ID: "id"})
 	requireProblem(t, err, 403, "Нет доступа к этой операции")
 
-	err = svc.Undo(ctx, core.Actor{Login: "operator", Rights: []string{"backup", "import", "edit", "archive"}}, UndoInput{ID: "id"})
+	err = svc.Undo(ctx, core.Actor{Login: "operator", Rights: []string{"import", "edit", "archive"}}, UndoInput{ID: "id"})
 	requireProblem(t, err, 403, "Нет доступа к этой операции")
 
-	global := core.Actor{Login: "admin", Rights: []string{"backup", "import", "edit", "archive", "icc"}}
+	err = svc.Undo(ctx, core.Actor{Login: "operator", Rights: []string{"backup", "edit", "archive", "icc"}}, UndoInput{ID: "id"})
+	requireProblem(t, err, 403, "Нет доступа к этой операции")
+
+	global := core.Actor{Login: "admin", Rights: []string{"import", "edit", "archive", "icc"}}
 	if err := RequireUndoRights(global); err != nil {
 		t.Fatalf("RequireUndoRights(global) = %v", err)
 	}

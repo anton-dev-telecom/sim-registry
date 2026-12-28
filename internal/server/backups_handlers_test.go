@@ -139,20 +139,25 @@ func TestBackupsSystemHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("missing right returns 403 before service", func(t *testing.T) {
-		called := false
-		svc := stubBackupsService{
-			systemFn: func(_ context.Context, _ core.Actor) (backups.SystemStatus, error) {
-				called = true
-				return backups.SystemStatus{}, nil
-			},
+	t.Run("missing admin right returns 403 before service", func(t *testing.T) {
+		for _, denied := range []core.Actor{
+			{Login: "guest"},
+			{Login: "guest", Rights: []string{"backup"}},
+		} {
+			called := false
+			svc := stubBackupsService{
+				systemFn: func(_ context.Context, _ core.Actor) (backups.SystemStatus, error) {
+					called = true
+					return backups.SystemStatus{}, nil
+				},
+			}
+			rec := serveBackupsHandler(&denied, NewBackupsHandlers(svc).System,
+				httptest.NewRequest(http.MethodGet, "/api/system", nil))
+			if called {
+				t.Fatal("service must not be called without admin rights")
+			}
+			assertPlainError(t, rec, http.StatusForbidden, "Нет доступа к этой операции\n")
 		}
-		rec := serveBackupsHandler(&core.Actor{Login: "guest"}, NewBackupsHandlers(svc).System,
-			httptest.NewRequest(http.MethodGet, "/api/system", nil))
-		if called {
-			t.Fatal("service must not be called without backup right")
-		}
-		assertPlainError(t, rec, http.StatusForbidden, "Нет доступа к этой операции\n")
 	})
 
 	t.Run("service errors mapped without leaking details", func(t *testing.T) {
@@ -191,7 +196,7 @@ func TestBackupsSystemHandler(t *testing.T) {
 // файла без разбора тела, права, маппинг ошибок блокировки/pg_dump/внутренних
 // сбоев и параллельный запуск с занятой блокировкой.
 func TestBackupsBackupHandler(t *testing.T) {
-	actor := core.Actor{Login: "admin", Dept: "", Rights: []string{"backup"}}
+	actor := core.Actor{Login: "admin", Dept: "", Rights: []string{"*"}}
 
 	t.Run("success returns backup name and ignores body", func(t *testing.T) {
 		var gotActor core.Actor
@@ -215,20 +220,25 @@ func TestBackupsBackupHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("missing right returns 403 before service", func(t *testing.T) {
-		called := false
-		svc := stubBackupsService{
-			backupFn: func(_ context.Context, _ core.Actor) (backups.BackupResult, error) {
-				called = true
-				return backups.BackupResult{}, nil
-			},
+	t.Run("missing admin right returns 403 before service", func(t *testing.T) {
+		for _, denied := range []core.Actor{
+			{Login: "guest"},
+			{Login: "guest", Rights: []string{"backup"}},
+		} {
+			called := false
+			svc := stubBackupsService{
+				backupFn: func(_ context.Context, _ core.Actor) (backups.BackupResult, error) {
+					called = true
+					return backups.BackupResult{}, nil
+				},
+			}
+			rec := serveBackupsHandler(&denied, NewBackupsHandlers(svc).Backup,
+				httptest.NewRequest(http.MethodPost, "/api/backup", nil))
+			if called {
+				t.Fatal("service must not be called without admin rights")
+			}
+			assertPlainError(t, rec, http.StatusForbidden, "Нет доступа к этой операции\n")
 		}
-		rec := serveBackupsHandler(&core.Actor{Login: "guest"}, NewBackupsHandlers(svc).Backup,
-			httptest.NewRequest(http.MethodPost, "/api/backup", nil))
-		if called {
-			t.Fatal("service must not be called without backup right")
-		}
-		assertPlainError(t, rec, http.StatusForbidden, "Нет доступа к этой операции\n")
 	})
 
 	t.Run("service errors mapped", func(t *testing.T) {
@@ -329,13 +339,15 @@ func TestBackupsBackupHandler(t *testing.T) {
 	})
 }
 
-// TestBackupsRights проверяет, что оба системных маршрута требуют отсутствие
-// подразделения и глобальное право backup (или "*") и не вызывают сервис при
-// отказе.
+// TestBackupsRights проверяет, что оба системных маршрута требуют права
+// администратора (отсутствие подразделения и право "*") и не вызывают сервис
+// при отказе; актор только с правом "backup" также получает 403.
 func TestBackupsRights(t *testing.T) {
 	denied := []core.Actor{
 		{Login: "guest"},
 		{Login: "operator", Rights: []string{"users", "edit"}},
+		{Login: "backup-only", Rights: []string{"backup"}},
+		{Login: "backup-users", Rights: []string{"backup", "users"}},
 		{Login: "scoped-star", Dept: "Отдел", Rights: []string{"*"}},
 		{Login: "scoped-backup", Dept: "Отдел", Rights: []string{"backup"}},
 	}
@@ -355,13 +367,13 @@ func TestBackupsRights(t *testing.T) {
 			h := NewBackupsHandlers(svc)
 			systemRec := serveBackupsHandler(&actor, h.System, httptest.NewRequest(http.MethodGet, "/api/system", nil))
 			if called {
-				t.Fatal("System service called without global backup right")
+				t.Fatal("System service called without admin rights")
 			}
 			assertPlainError(t, systemRec, http.StatusForbidden, "Нет доступа к этой операции\n")
 
 			backupRec := serveBackupsHandler(&actor, h.Backup, httptest.NewRequest(http.MethodPost, "/api/backup", nil))
 			if called {
-				t.Fatal("Backup service called without global backup right")
+				t.Fatal("Backup service called without admin rights")
 			}
 			assertPlainError(t, backupRec, http.StatusForbidden, "Нет доступа к этой операции\n")
 		})

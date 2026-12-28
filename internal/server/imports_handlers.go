@@ -134,9 +134,9 @@ func (h *ImportsHandlers) Apply(w http.ResponseWriter, r *http.Request) error {
 	return httpapi.WriteJSON(w, http.StatusOK, struct{}{})
 }
 
-// Undo обрабатывает POST /api/undo: до разбора тела проверяет глобальные права
-// "backup", "import", "edit", "archive", "icc", разбирает JSON {"id": ...},
-// вызывает сервис отката загрузки и возвращает {}.
+// Undo обрабатывает POST /api/undo: до разбора тела проверяет полный охват
+// (dept == "") и права "import", "edit", "archive", "icc", разбирает JSON
+// {"id": ...}, вызывает сервис отката загрузки и возвращает {}.
 func (h *ImportsHandlers) Undo(w http.ResponseWriter, r *http.Request) error {
 	actor, err := requestActor(r)
 	if err != nil {

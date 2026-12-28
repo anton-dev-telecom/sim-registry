@@ -404,7 +404,7 @@ func (s Service) SaveRole(ctx context.Context, actor core.Actor, in RoleInput) e
 		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
 	for _, x := range in.Rights {
-		if !strings.Contains(" create edit icc import export archive audit catalog backup ", " "+x+" ") || strings.Contains(x, " ") {
+		if !strings.Contains(" create edit icc import export archive audit catalog ", " "+x+" ") || strings.Contains(x, " ") {
 			return core.Problem{Code: 400, Msg: "Неизвестное право"}
 		}
 	}

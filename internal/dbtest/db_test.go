@@ -26,11 +26,11 @@ func TestMigrationsAndTriggers(t *testing.T) {
 	actor := testActor()
 	svc := cards.Service{DB: db}
 
-	if got := countRows(t, db, "SELECT max(version_id) FROM goose_db_version"); got != 4 {
-		t.Fatalf("goose version = %d, want 4", got)
+	if got := countRows(t, db, "SELECT max(version_id) FROM goose_db_version"); got != 5 {
+		t.Fatalf("goose version = %d, want 5", got)
 	}
-	if got := countRows(t, db, "SELECT count(*) FROM goose_db_version WHERE is_applied AND version_id>0"); got != 4 {
-		t.Fatalf("applied migrations = %d, want 4", got)
+	if got := countRows(t, db, "SELECT count(*) FROM goose_db_version WHERE is_applied AND version_id>0"); got != 5 {
+		t.Fatalf("applied migrations = %d, want 5", got)
 	}
 	var setupCompleted string
 	if err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key='setup_completed'").Scan(&setupCompleted); err != nil {

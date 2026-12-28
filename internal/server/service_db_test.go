@@ -171,18 +171,33 @@ func TestImportsServiceUsesInjectedDB(t *testing.T) {
 }
 
 // TestBackupsServiceUsesInjectedDB проверяет backups.Service с явно переданным
-// *sql.DB при core.DB == nil для системного статуса и создания копии.
+// *sql.DB при core.DB == nil для системного статуса и создания копии администратором
+// и отказ 403 для актора только с правом "backup".
 func TestBackupsServiceUsesInjectedDB(t *testing.T) {
 	withoutGlobalDB(t)
 	ctx := context.Background()
 	t.Setenv("BACKUP_DIR", t.TempDir())
 	installFakePGDump(t)
-	actor := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"backup"}}
+	actor := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"*"}}
 	cfg := &stubDBConfig{queryRowsByMatch: map[string][][]driver.Value{
 		"SELECT current_setting": {{"16.4", int64(4096)}},
 	}}
 	db := openStubDB(t, cfg)
 	svc := backups.Service{DB: db}
+	backupOnly := core.Actor{Login: "backup-only", IP: "127.0.0.1", Rights: []string{"backup"}}
+	if _, err := svc.System(ctx, backupOnly); err == nil {
+		t.Fatal("System allowed actor with only backup right")
+	} else if p, ok := err.(core.Problem); !ok || p.Code != 403 {
+		t.Fatalf("System error for backup-only actor = %v, want 403 Problem", err)
+	}
+	if _, err := svc.Backup(ctx, backupOnly); err == nil {
+		t.Fatal("Backup allowed actor with only backup right")
+	} else if p, ok := err.(core.Problem); !ok || p.Code != 403 {
+		t.Fatalf("Backup error for backup-only actor = %v, want 403 Problem", err)
+	}
+	if len(cfg.recordedQueries()) != 0 || len(cfg.recordedExecs()) != 0 {
+		t.Fatal("backup-only actor must not reach DB")
+	}
 	prevVersion := version.Version
 	version.Version = "1.2.3-test"
 	t.Cleanup(func() { version.Version = prevVersion })
@@ -250,7 +265,7 @@ func TestServicesFallbackToGlobalDB(t *testing.T) {
 			"SELECT current_setting": {{"16.4", int64(2048)}},
 		}}
 		useStubDB(t, cfg)
-		if _, err := (backups.Service{}).System(ctx, core.Actor{Login: "admin", Rights: []string{"backup"}}); err != nil {
+		if _, err := (backups.Service{}).System(ctx, core.Actor{Login: "admin", Rights: []string{"*"}}); err != nil {
 			t.Fatalf("fallback backups: %v", err)
 		}
 	})

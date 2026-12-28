@@ -13,9 +13,9 @@ import (
 // умолчанию является backups.Service; в юнит-тестах подменяется заглушкой без
 // обращения к БД.
 type BackupsService interface {
-	// System возвращает системный статус и список резервных копий (требует глобальное право "backup").
+	// System возвращает системный статус и список резервных копий (требует права администратора).
 	System(ctx context.Context, actor core.Actor) (backups.SystemStatus, error)
-	// Backup создаёт немедленную резервную копию и возвращает её имя (требует глобальное право "backup").
+	// Backup создаёт немедленную резервную копию и возвращает её имя (требует права администратора).
 	Backup(ctx context.Context, actor core.Actor) (backups.BackupResult, error)
 }
 

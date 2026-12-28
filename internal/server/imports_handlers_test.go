@@ -748,10 +748,11 @@ func TestImportsApplyHandler(t *testing.T) {
 	})
 }
 
-// TestImportsUndoHandler проверяет POST /api/undo: проверку глобальных прав до
-// разбора тела, разбор id, ответ {} и маппинг ошибок сервиса.
+// TestImportsUndoHandler проверяет POST /api/undo: достаточность полного охвата
+// и прав import, edit, archive, icc (без права backup), проверку прав до разбора
+// тела, разбор id, ответ {} и маппинг ошибок сервиса.
 func TestImportsUndoHandler(t *testing.T) {
-	global := core.Actor{Login: "admin", Rights: []string{"backup", "import", "edit", "archive", "icc"}}
+	global := core.Actor{Login: "admin", Rights: []string{"import", "edit", "archive", "icc"}}
 
 	t.Run("passes id to service and returns empty object", func(t *testing.T) {
 		var gotActor core.Actor
@@ -775,9 +776,11 @@ func TestImportsUndoHandler(t *testing.T) {
 	t.Run("rights checked before body decoding", func(t *testing.T) {
 		actors := []core.Actor{
 			{Login: "guest"},
+			{Login: "backup-only", Rights: []string{"backup", "edit", "archive", "icc"}},
 			{Login: "scoped", Dept: "Запад", Rights: []string{"*"}},
-			{Login: "noicc", Rights: []string{"backup", "import", "edit", "archive"}},
-			{Login: "noimport", Rights: []string{"backup", "edit", "archive", "icc"}},
+			{Login: "scoped-import", Dept: "Запад", Rights: []string{"import", "edit", "archive", "icc"}},
+			{Login: "noicc", Rights: []string{"import", "edit", "archive"}},
+			{Login: "noimport", Rights: []string{"edit", "archive", "icc"}},
 		}
 		for _, actor := range actors {
 			called := false

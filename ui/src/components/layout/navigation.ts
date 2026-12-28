@@ -100,7 +100,7 @@ export const PAGES: readonly PageConfig[] = [
     title: "Система",
     icon: Server,
     group: "Управление",
-    visible: ({ globalRight }) => globalRight("backup"),
+    visible: ({ globalRight }) => globalRight("*"),
   },
 ];
 

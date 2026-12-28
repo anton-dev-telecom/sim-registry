@@ -56,7 +56,7 @@ export function ImportHistory({
                   <td>
                     {r.undone ? (
                       "Отменена"
-                    ) : globalRight("backup") &&
+                    ) : globalRight("import") &&
                       can("icc") &&
                       can("archive") &&
                       can("edit") ? (

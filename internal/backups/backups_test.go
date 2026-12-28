@@ -84,7 +84,7 @@ func TestBackupLockedReturnsError(t *testing.T) {
 	_, err := CreateBackup(context.Background(), "tester", "127.0.0.1")
 	requireBackupProblem(t, err, 400, "Уже создаётся копия. Повторите позже")
 
-	global := core.Actor{Login: "admin", Rights: []string{"backup"}}
+	global := core.Actor{Login: "admin", Rights: []string{"*"}}
 	_, err = (Service{}).Backup(context.Background(), global)
 	requireBackupProblem(t, err, 400, "Уже создаётся копия. Повторите позже")
 }
@@ -122,48 +122,50 @@ func TestServiceBackupFilesystemError(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("BACKUP_DIR", notDir)
-	global := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"backup"}}
+	global := core.Actor{Login: "admin", IP: "127.0.0.1", Rights: []string{"*"}}
 	_, err := (Service{}).Backup(context.Background(), global)
 	requireBackupProblem(t, err, 500, core.ErrMsgInternal)
 }
 
-// TestRequireBackupRight проверяет глобальную проверку права backup (Dept == ""
-// и право "backup" либо "*") через RequireBackupRight.
-func TestRequireBackupRight(t *testing.T) {
+// TestRequireAdmin проверяет проверку прав администратора (Dept == "" и
+// глобальное право "*") через RequireAdmin; право "backup" доступ не даёт.
+func TestRequireAdmin(t *testing.T) {
 	allowed := []core.Actor{
 		{Login: "admin", Rights: []string{"*"}},
-		{Login: "admin", Rights: []string{"backup"}},
-		{Login: "admin", Rights: []string{"users", "backup"}},
 	}
 	for _, actor := range allowed {
-		if err := RequireBackupRight(actor); err != nil {
-			t.Errorf("RequireBackupRight(%#v) = %v, want nil", actor, err)
+		if err := RequireAdmin(actor); err != nil {
+			t.Errorf("RequireAdmin(%#v) = %v, want nil", actor, err)
 		}
 	}
 	denied := []core.Actor{
 		{Login: "guest"},
+		{Login: "guest", Rights: []string{"backup"}},
+		{Login: "guest", Rights: []string{"users", "backup"}},
 		{Login: "guest", Rights: []string{"users"}},
 		{Login: "scoped", Dept: "Отдел", Rights: []string{"*"}},
-		{Login: "scoped", Dept: "Отдел", Rights: []string{"backup"}},
 	}
 	for _, actor := range denied {
-		requireBackupProblem(t, RequireBackupRight(actor), 403, "Нет доступа к этой операции")
+		requireBackupProblem(t, RequireAdmin(actor), 403, "Нет доступа к этой операции")
 	}
 }
 
 // TestServiceGuardsWithoutDB проверяет, что Service.Backup и Service.System
-// отклоняют актора без глобального права backup ошибкой 403 до обращения к БД
-// и файловой системе.
+// отклоняют актора без прав администратора (в том числе с правом "backup")
+// ошибкой 403 до обращения к БД и файловой системе.
 func TestServiceGuardsWithoutDB(t *testing.T) {
 	ctx := context.Background()
 	var svc Service
-	actor := core.Actor{Login: "guest", Dept: "Отдел", Rights: []string{"*"}}
+	for _, actor := range []core.Actor{
+		{Login: "guest", Dept: "Отдел", Rights: []string{"*"}},
+		{Login: "backup-only", Rights: []string{"backup"}},
+	} {
+		_, err := svc.Backup(ctx, actor)
+		requireBackupProblem(t, err, 403, "Нет доступа к этой операции")
 
-	_, err := svc.Backup(ctx, actor)
-	requireBackupProblem(t, err, 403, "Нет доступа к этой операции")
-
-	_, err = svc.System(ctx, actor)
-	requireBackupProblem(t, err, 403, "Нет доступа к этой операции")
+		_, err = svc.System(ctx, actor)
+		requireBackupProblem(t, err, 403, "Нет доступа к этой операции")
+	}
 }
 
 // TestScheduleStopsOnCancel verifies that Schedule returns promptly for a
@@ -281,7 +283,7 @@ func TestSystemReturnsAppVersion(t *testing.T) {
 	t.Setenv("BACKUP_DIR", t.TempDir())
 	db := sql.OpenDB(scheduleConnector{drv: &scheduleStubDriver{}})
 	defer db.Close()
-	global := core.Actor{Login: "admin", Rights: []string{"backup"}}
+	global := core.Actor{Login: "admin", Rights: []string{"*"}}
 	status, err := (Service{DB: db}).System(context.Background(), global)
 	if err != nil {
 		t.Fatalf("System: %v", err)

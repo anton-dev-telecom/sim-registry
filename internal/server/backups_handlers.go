@@ -22,17 +22,17 @@ func NewBackupsHandlers(svc BackupsService) *BackupsHandlers {
 	return &BackupsHandlers{service: svc}
 }
 
-// System обрабатывает GET /api/system: извлекает актора, проверяет глобальное
-// право "backup" (403), получает системный статус через сервис и возвращает
-// JSON с версией приложения (appVersion), версией PostgreSQL (version),
-// размером БД, списком копий, временем, счётчиками, аптаймом и числом открытых
-// соединений.
+// System обрабатывает GET /api/system: извлекает актора, проверяет права
+// администратора (RequireAdmin, 403), получает системный статус через сервис
+// и возвращает JSON с версией приложения (appVersion), версией PostgreSQL
+// (version), размером БД, списком копий, временем, счётчиками, аптаймом и числом
+// открытых соединений.
 func (h *BackupsHandlers) System(w http.ResponseWriter, r *http.Request) error {
 	actor, err := requestActor(r)
 	if err != nil {
 		return err
 	}
-	if err := backups.RequireBackupRight(actor); err != nil {
+	if err := backups.RequireAdmin(actor); err != nil {
 		return err
 	}
 	status, err := h.service.System(r.Context(), actor)
@@ -42,15 +42,15 @@ func (h *BackupsHandlers) System(w http.ResponseWriter, r *http.Request) error {
 	return httpapi.WriteJSON(w, http.StatusOK, newSystemResponse(status))
 }
 
-// Backup обрабатывает POST /api/backup: извлекает актора, проверяет глобальное
-// право "backup" (403), не требуя тела запроса, создаёт резервную копию через
-// сервис и возвращает JSON {"name":"<файл>"}.
+// Backup обрабатывает POST /api/backup: извлекает актора, проверяет права
+// администратора (RequireAdmin, 403), не требуя тела запроса, создаёт резервную
+// копию через сервис и возвращает JSON {"name":"<файл>"}.
 func (h *BackupsHandlers) Backup(w http.ResponseWriter, r *http.Request) error {
 	actor, err := requestActor(r)
 	if err != nil {
 		return err
 	}
-	if err := backups.RequireBackupRight(actor); err != nil {
+	if err := backups.RequireAdmin(actor); err != nil {
 		return err
 	}
 	res, err := h.service.Backup(r.Context(), actor)

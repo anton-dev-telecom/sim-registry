@@ -129,7 +129,7 @@ func TestSaveRoleValidation(t *testing.T) {
 		assertProblem(t, err, 403, "Нет доступа к этой операции")
 	}
 
-	for _, rights := range [][]string{{"unknown"}, {""}, {"create edit"}, {"create", "users"}} {
+	for _, rights := range [][]string{{"unknown"}, {""}, {"create edit"}, {"create", "users"}, {"backup"}} {
 		err := svc.SaveRole(ctx, actor, RoleInput{Name: "Роль", Rights: rights})
 		assertProblem(t, err, 400, "Неизвестное право")
 	}
