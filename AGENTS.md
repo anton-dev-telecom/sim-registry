@@ -39,9 +39,6 @@
   9. For the first release, verify tag `v0.1.0` and manifest value `0.1.0`.
 
 ## Integration tests
-- `tests/*.py` are not unit tests and are not safe against real data: they mutate a freshly initialized database.
-- Prerequisites: Python 3 with `httpx` and `openpyxl`; a disposable server initialized with `init`, where `TEST_PASSWORD` is the admin password and `TEST_URL` is its origin without a trailing slash.
-- Run `python tests/smoke.py` first, then `python tests/access.py` against the same fresh instance. `tests/bench.py` requires a separate empty database whose name starts with `bench`, plus working `psql`/`pg_dump` and the same `TEST_*` variables.
 - `internal/dbtest` contains Go integration tests for PostgreSQL. Create a separate test database. Install the `pg_trgm` extension in this database. Set `SIM_TEST_DATABASE_URL` to the connection URL. Run `SIM_TEST_DATABASE_URL='postgresql://user:password@127.0.0.1:5432/testdb?sslmode=disable' go test ./internal/dbtest -count=1`. Each test creates a unique schema. Each test drops its schema after the test. Do not run these tests against production data. Without `SIM_TEST_DATABASE_URL`, the tests skip.
 - Every other `internal/` package has DB-free unit tests: card validation/ImportIPv4, config parsing, core error mapping/`InTx` transactions, HTTP helpers/middleware, auth password/OTP/throttle, backup locking/failure, import permission gates, architecture import boundaries (`net/http`/legacy absence), and server routing/handlers with stub DB/services.
 
