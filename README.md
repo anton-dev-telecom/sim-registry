@@ -28,7 +28,7 @@
 
 | Компонент | Требования |
 | --- | --- |
-| Сервер | Linux x86-64 или Windows Server x86-64 |
+| Сервер | Linux x86-64 |
 | База данных | PostgreSQL 14+ с расширением `pg_trgm` |
 | Клиент | Современный браузер |
 | Сборка из исходников | Go 1.27.5, Node.js с npm |
@@ -65,10 +65,6 @@ cp deploy/sim.conf.example build/sim.conf
 войдите с созданным логином и паролем. При необходимости смените пароль через
 пункт «Смена пароля» в профиле и создайте запасного администратора.
 
-Для Windows используйте сборку `make build-windows` и файл
-`build/SimRegister.exe`. Программа читает `sim.conf` из папки, в которой
-находится исполняемый файл.
-
 ## Основные команды
 
 | Команда | Назначение |
@@ -85,14 +81,11 @@ make lint          # ESLint, go vet, sqlfluff, yamllint, markdownlint
 make yaml-lint     # yamllint
 make md-lint       # markdownlint
 make build         # интерфейс + сервер Linux
-make build-windows # интерфейс + сервер Windows
-make publish       # комплект для Linux и Windows в build/publish/
-make publish PLATFORM=linux   # только Linux
-make publish PLATFORM=windows # только Windows
+make publish       # комплект для Linux в build/publish/
 make clean         # удалить сборки
 ```
 
-Цели `make` (`build`, `build-windows`, `publish`) читают версию из `version.txt`
+Цели `make` (`build`, `publish`) читают версию из `version.txt`
 и встраивают её в бинарник через `-ldflags -X`. Без `make` (через `go build`)
 версия равна `dev`.
 
@@ -118,11 +111,11 @@ make clean         # удалить сборки
 
 | Путь | Содержимое |
 | --- | --- |
-| `main.go`, `service_*.go` | Точка входа, CLI и служба Windows |
+| `main.go` | Точка входа и CLI |
 | `internal/` | Сервер, работа с карточками, импортом, доступом и состоянием системы |
 | `ui/` | Исходники и сборка веб-интерфейса |
 | `migrations/` | SQL-миграции Goose |
-| `deploy/` | Шаблоны `sim.conf`, `Create.sql`, systemd и Windows-службы, шаблон импорта `Template.xlsx` |
+| `deploy/` | Шаблоны `sim.conf`, `Create.sql` и systemd, шаблон импорта `Template.xlsx` |
 | `docs/` | Документация, OpenAPI и примеры мониторинга |
 | `licenses/` | Лицензии сторонних компонентов и их индекс |
 
