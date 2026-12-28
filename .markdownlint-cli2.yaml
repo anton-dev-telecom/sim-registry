@@ -2,6 +2,7 @@
 gitignore: true
 ignores:
   - AGENTS.md
+  - CHANGELOG.md
 
 config:
   MD013:
