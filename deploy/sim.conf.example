@@ -5,8 +5,6 @@ PGDATABASE=registry
 PGUSER=simapp
 PGPASSWORD=
 PGSSLMODE=disable
-# Set only for the first init and remove afterwards
-INIT_PASSWORD=
 LISTEN=127.0.0.1:38764
 DB_POOL=20
 PASS_MIN=12

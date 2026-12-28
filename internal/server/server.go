@@ -101,7 +101,7 @@ func selectRootHandler(ctx context.Context, assets fs.FS, svc SetupService, acti
 }
 
 // Serve connects to the database and always applies migrations (Migrate) at
-// startup. It does not run Bootstrap. It selects the root handler via
+// startup. It selects the root handler via
 // selectRootHandler: setup mode (SetupHandler behind a SwitchingHandler that
 // switches to normal Handler without process restart after initial admin
 // creation) when SetupRequired is true, or normal Handler after verifying an

@@ -413,23 +413,31 @@ func TestImports(t *testing.T) {
 	}
 }
 
-// TestAuthentication проверяет Bootstrap, вход, отзыв и выход сеанса, а также
-// запрет повторного использования TOTP-кода.
+// TestAuthentication проверяет создание первого администратора, вход, отзыв и
+// выход сеанса, а также запрет повторного использования TOTP-кода.
 func TestAuthentication(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	oldDB := core.DB
 	core.DB = db
 	t.Cleanup(func() { core.DB = oldDB })
-	t.Setenv("INIT_PASSWORD", "TestPassword123!")
-
-	auth.Bootstrap()
-	auth.Bootstrap()
-	if got := countRows(t, db, "SELECT count(*) FROM staff WHERE login='admin' AND role='Администратор' AND enabled"); got != 1 {
-		t.Fatalf("bootstrap admin rows = %d, want 1", got)
-	}
+	t.Setenv("PASS_MIN", "12")
 
 	svc := auth.Service{DB: db}
+	if err := svc.CreateInitialAdmin(ctx, auth.SetupInput{Login: "admin", Password: "TestPassword123!", IP: "127.0.0.1"}); err != nil {
+		t.Fatalf("CreateInitialAdmin: %v", err)
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM staff WHERE login='admin' AND role='Администратор' AND enabled"); got != 1 {
+		t.Fatalf("admin rows = %d, want 1", got)
+	}
+	var setupCompleted string
+	if err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key='setup_completed'").Scan(&setupCompleted); err != nil {
+		t.Fatalf("load setup_completed: %v", err)
+	}
+	if setupCompleted != "true" {
+		t.Fatalf("setup_completed = %q, want %q", setupCompleted, "true")
+	}
+
 	login, err := svc.Login(ctx, auth.LoginInput{Login: "admin", Password: "TestPassword123!", IP: "127.0.0.1"})
 	if err != nil {
 		t.Fatalf("Login: %v", err)

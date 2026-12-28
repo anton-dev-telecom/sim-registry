@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
-	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -39,28 +38,6 @@ func newPass(s string) (string, error) {
 		return "", core.Problem{Code: 400, Msg: fmt.Sprintf("Пароль от %d символов до 256 байт", minLen)}
 	}
 	return password(s, rand.Text()), nil
-}
-
-// Bootstrap создаёт начальную учётную запись «admin» с ролью «Администратор»,
-// если таблица staff пуста. Требует INIT_PASSWORD (паникует через core.Fail при
-// пустом значении), пишет напоминание удалить его из настроек и ничего не делает,
-// когда сотрудники уже есть. Используется только командой CLI init и не
-// вызывается при старте сервера.
-func Bootstrap() {
-	var exists bool
-	core.Check(core.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM staff)").Scan(&exists))
-	if exists {
-		return
-	}
-	p := os.Getenv("INIT_PASSWORD")
-	if p == "" {
-		core.Fail("Задайте INIT_PASSWORD для первого запуска")
-	}
-	hash, e := newPass(p)
-	core.Check(e)
-	_, e = core.DB.Exec("INSERT INTO staff(login,pass,role) VALUES('admin',$1,'Администратор')", hash)
-	core.Check(e)
-	log.Print("Создан admin. Удалите INIT_PASSWORD из настроек.")
 }
 
 // verify checks pass against a stored hash in constant time. Legacy bcrypt

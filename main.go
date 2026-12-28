@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/anton-dev-telecom/sim-registry/internal/auth"
 	"github.com/anton-dev-telecom/sim-registry/internal/backups"
 	"github.com/anton-dev-telecom/sim-registry/internal/config"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
@@ -38,10 +37,10 @@ func loadConfig() {
 // main recovers fatal panics (logging and exiting with code 1), handles the
 // version subcommand (version) without loading configuration, loads
 // configuration, and dispatches either to the Windows service runner or to CLI
-// subcommands (migrate, init, backup, audit-restore; only init runs
-// Bootstrap). Without arguments it starts the HTTP server via server.Serve,
-// which applies migrations automatically at startup without calling Bootstrap,
-// and blocks until SIGINT or SIGTERM triggers graceful shutdown.
+// subcommands (migrate, backup, audit-restore). Without arguments it starts the
+// HTTP server via server.Serve, which applies migrations automatically at
+// startup and selects the initial setup or normal mode, and blocks until
+// SIGINT or SIGTERM triggers graceful shutdown.
 func main() {
 	defer func() {
 		if e := recover(); e != nil {
@@ -63,16 +62,13 @@ func main() {
 		switch os.Args[1] {
 		case "migrate":
 			server.Migrate(assets)
-		case "init":
-			server.Migrate(assets)
-			auth.Bootstrap()
 		case "backup":
 			log.Println(backups.MakeBackup("console", "local"))
 		case "audit-restore":
 			_, e := core.DB.Exec("DELETE FROM sessions; DELETE FROM previews; INSERT INTO audit_log(actor,ip,action,detail) VALUES('console','local','Восстановление','База восстановлена администратором')")
 			core.Check(e)
 		default:
-			core.Fail("init | migrate | backup | audit-restore | version")
+			core.Fail("migrate | backup | audit-restore | version")
 		}
 		return
 	}

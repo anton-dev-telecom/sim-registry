@@ -111,9 +111,6 @@ func TestSelectRootHandlerNoActiveAdmin(t *testing.T) {
 		if err == nil || err.Error() != "Нет активного администратора" {
 			t.Fatalf("error = %v, want «Нет активного администратора»", err)
 		}
-		if strings.Contains(err.Error(), "init") {
-			t.Fatalf("error %q must not reference init", err)
-		}
 	})
 
 	t.Run("default DB checker returns false", func(t *testing.T) {
