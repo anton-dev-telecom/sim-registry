@@ -94,6 +94,20 @@ make clean         # удалить сборки
 После изменений в `ui/` обязательно пересоберите интерфейс: `ui/dist`
 встраивается в бинарник при сборке.
 
+### Непрерывная интеграция
+
+Файл `.github/workflows/ci.yml` запускает проверки на pull request, push в
+`master` и вручную через `workflow_dispatch`. CI выполняет:
+
+- Go unit-тесты `go test ./... -count=1`;
+- `golangci-lint run ./...`;
+- `sqlfluff lint migrations deploy/Create.sql` и `markdownlint-cli2 '**/*.md'`;
+- `npm ci`, `npm run lint` и `npm run build` в каталоге `ui/`.
+
+Интеграционные тесты `internal/dbtest` в CI пропускаются, так как
+`SIM_TEST_DATABASE_URL` не задан. Для локального запуска этих тестов задайте
+`SIM_TEST_DATABASE_URL`.
+
 Основные каталоги:
 
 | Путь | Содержимое |
