@@ -13,7 +13,6 @@ import (
 	"registry3/internal/backups"
 	"registry3/internal/config"
 	"registry3/internal/core"
-	"registry3/internal/imports"
 	"registry3/internal/server"
 )
 
@@ -36,7 +35,7 @@ func loadConfig() {
 
 // main recovers fatal panics (logging and exiting with code 1), loads
 // configuration, and dispatches either to the Windows service runner or to CLI
-// subcommands (migrate, init, from-v2, backup, audit-restore). Without
+// subcommands (migrate, init, backup, audit-restore). Without
 // arguments it starts the HTTP server and blocks until SIGINT or SIGTERM
 // triggers graceful shutdown.
 func main() {
@@ -59,16 +58,13 @@ func main() {
 		case "init":
 			server.Migrate(assets)
 			auth.Bootstrap()
-		case "from-v2":
-			server.Migrate(assets)
-			imports.FromV2()
 		case "backup":
 			log.Println(backups.MakeBackup("console", "local"))
 		case "audit-restore":
 			_, e := core.DB.Exec("DELETE FROM sessions; DELETE FROM previews; INSERT INTO audit_log(actor,ip,action,detail) VALUES('console','local','Восстановление','База восстановлена администратором')")
 			core.Check(e)
 		default:
-			core.Fail("init | migrate | from-v2 | backup | audit-restore")
+			core.Fail("init | migrate | backup | audit-restore")
 		}
 		return
 	}
