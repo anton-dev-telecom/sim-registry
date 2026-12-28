@@ -24,8 +24,9 @@ func NewBackupsHandlers(svc BackupsService) *BackupsHandlers {
 
 // System обрабатывает GET /api/system: извлекает актора, проверяет глобальное
 // право "backup" (403), получает системный статус через сервис и возвращает
-// JSON с версией, размером БД, списком копий, временем, счётчиками, аптаймом и
-// числом открытых соединений.
+// JSON с версией приложения (appVersion), версией PostgreSQL (version),
+// размером БД, списком копий, временем, счётчиками, аптаймом и числом открытых
+// соединений.
 func (h *BackupsHandlers) System(w http.ResponseWriter, r *http.Request) error {
 	actor, err := requestActor(r)
 	if err != nil {

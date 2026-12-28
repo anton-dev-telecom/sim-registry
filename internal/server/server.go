@@ -17,6 +17,7 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/config"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
+	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
 // Connect opens the PostgreSQL pool in core.DB using PG* environment
@@ -96,7 +97,7 @@ func Serve(ctx context.Context, assets fs.FS) error {
 		defer cancel()
 		_ = srv.Shutdown(c)
 	}()
-	log.Println("SIM Register", addr)
+	log.Println("SIM Register", version.Version, addr)
 	e := srv.ListenAndServe()
 	if errors.Is(e, http.ErrServerClosed) {
 		<-stopped

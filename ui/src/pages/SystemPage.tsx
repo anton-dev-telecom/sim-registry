@@ -13,7 +13,7 @@ import { Title } from "../components/Title";
 import { date, fmt } from "../utils/format";
 
 /**
- * Показывает метрики PostgreSQL, резервные копии и создаёт новую копию.
+ * Показывает версию приложения, метрики PostgreSQL, резервные копии и создаёт новую копию.
  */
 export function SystemPage() {
   const { notify, reportError } = useToast();
@@ -33,6 +33,7 @@ export function SystemPage() {
             <h2>PostgreSQL · {d.version}</h2>
             <div className="stats">
               {Object.entries({
+                "Версия приложения": d.appVersion,
                 "Объём базы": fmt(Math.ceil(d.size / 1048576)) + " МБ",
                 Соединений: d.pool,
                 "Время работы": d.uptime,

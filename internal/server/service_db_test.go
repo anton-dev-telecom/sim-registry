@@ -15,6 +15,7 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/cards"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 	"github.com/anton-dev-telecom/sim-registry/internal/imports"
+	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
 // installFakePGDump устанавливает исполняемый скрипт PG_DUMP, который создаёт
@@ -182,11 +183,14 @@ func TestBackupsServiceUsesInjectedDB(t *testing.T) {
 	}}
 	db := openStubDB(t, cfg)
 	svc := backups.Service{DB: db}
+	prevVersion := version.Version
+	version.Version = "1.2.3-test"
+	t.Cleanup(func() { version.Version = prevVersion })
 	status, err := svc.System(ctx, actor)
 	if err != nil {
 		t.Fatalf("System: %v", err)
 	}
-	if status.Version != "16.4" || status.Size != 4096 {
+	if status.Version != "16.4" || status.Size != 4096 || status.AppVersion != "1.2.3-test" {
 		t.Fatalf("status = %#v", status)
 	}
 	if len(cfg.recordedQueries()) != 1 {

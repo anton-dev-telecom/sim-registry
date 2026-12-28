@@ -26,17 +26,19 @@ type systemCopyDTO struct {
 	Date  time.Time `json:"date"`
 }
 
-// systemResponse — DTO ответа GET /api/system. Поле copies всегда сериализуется
-// массивом (пустой список — []), а не null.
+// systemResponse — DTO ответа GET /api/system: версия приложения (appVersion),
+// версия PostgreSQL (version) и остальные показатели. Поле copies всегда
+// сериализуется массивом (пустой список — []), а не null.
 type systemResponse struct {
-	Version  string          `json:"version"`
-	Size     int64           `json:"size"`
-	Copies   []systemCopyDTO `json:"copies"`
-	Time     string          `json:"time"`
-	Requests int64           `json:"requests"`
-	Errors   int64           `json:"errors"`
-	Uptime   string          `json:"uptime"`
-	Pool     int             `json:"pool"`
+	AppVersion string          `json:"appVersion"`
+	Version    string          `json:"version"`
+	Size       int64           `json:"size"`
+	Copies     []systemCopyDTO `json:"copies"`
+	Time       string          `json:"time"`
+	Requests   int64           `json:"requests"`
+	Errors     int64           `json:"errors"`
+	Uptime     string          `json:"uptime"`
+	Pool       int             `json:"pool"`
 }
 
 // backupResponse — DTO ответа POST /api/backup: имя созданного файла копии.
@@ -52,13 +54,14 @@ func newSystemResponse(status backups.SystemStatus) systemResponse {
 		copies[i] = systemCopyDTO{Name: c.Name, Bytes: c.Bytes, Date: c.Date}
 	}
 	return systemResponse{
-		Version:  status.Version,
-		Size:     status.Size,
-		Copies:   copies,
-		Time:     status.Time,
-		Requests: status.Requests,
-		Errors:   status.Errors,
-		Uptime:   status.Uptime,
-		Pool:     status.Pool,
+		AppVersion: status.AppVersion,
+		Version:    status.Version,
+		Size:       status.Size,
+		Copies:     copies,
+		Time:       status.Time,
+		Requests:   status.Requests,
+		Errors:     status.Errors,
+		Uptime:     status.Uptime,
+		Pool:       status.Pool,
 	}
 }

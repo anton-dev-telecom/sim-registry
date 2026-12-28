@@ -49,8 +49,9 @@ func serveBackupsHandler(actor *core.Actor, h httpapi.HandlerFunc, req *http.Req
 }
 
 // TestBackupsSystemHandler проверяет GET /api/system: JSON-контракт полей
-// версии, размера, копий с датой, времени, счётчиков, аптайма и пула,
-// не-nil массив копий, права, ошибки сервиса и отсутствие актора.
+// версии приложения (appVersion), версии PostgreSQL, размера, копий с датой,
+// времени, счётчиков, аптайма и пула, не-nil массив копий, права, ошибки
+// сервиса и отсутствие актора.
 func TestBackupsSystemHandler(t *testing.T) {
 	actor := core.Actor{Login: "admin", Dept: "", Rights: []string{"*"}}
 	date := time.Date(2026, 12, 18, 10, 20, 30, 0, time.UTC)
@@ -61,8 +62,9 @@ func TestBackupsSystemHandler(t *testing.T) {
 			systemFn: func(_ context.Context, a core.Actor) (backups.SystemStatus, error) {
 				gotActor = a
 				return backups.SystemStatus{
-					Version: "16.4",
-					Size:    123456,
+					AppVersion: "0.1.0",
+					Version:    "16.4",
+					Size:       123456,
 					Copies: []backups.Copy{
 						{Name: "SIM-20261218-102030-abcdef.dump", Bytes: 42, Date: date},
 					},
@@ -90,12 +92,12 @@ func TestBackupsSystemHandler(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		if len(got) != 8 {
-			t.Fatalf("response fields = %d (%v), want 8", len(got), got)
+		if len(got) != 9 {
+			t.Fatalf("response fields = %d (%v), want 9", len(got), got)
 		}
-		if got["version"] != "16.4" || got["size"] != float64(123456) || got["time"] != "02:00" ||
-			got["requests"] != float64(7) || got["errors"] != float64(2) || got["uptime"] != "1h2m3s" ||
-			got["pool"] != float64(4) {
+		if got["appVersion"] != "0.1.0" || got["version"] != "16.4" || got["size"] != float64(123456) ||
+			got["time"] != "02:00" || got["requests"] != float64(7) || got["errors"] != float64(2) ||
+			got["uptime"] != "1h2m3s" || got["pool"] != float64(4) {
 			t.Fatalf("unexpected response: %v", got)
 		}
 		copies, ok := got["copies"].([]any)
@@ -130,7 +132,7 @@ func TestBackupsSystemHandler(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		for _, field := range []string{"version", "size", "copies", "time", "requests", "errors", "uptime", "pool"} {
+		for _, field := range []string{"appVersion", "version", "size", "copies", "time", "requests", "errors", "uptime", "pool"} {
 			if _, ok := got[field]; !ok {
 				t.Errorf("response missing field %q: %v", field, got)
 			}
@@ -381,7 +383,7 @@ func TestBackupsRoutesWithStubService(t *testing.T) {
 		systemFn: func(_ context.Context, a core.Actor) (backups.SystemStatus, error) {
 			calls = append(calls, "GET /api/system")
 			gotActors = append(gotActors, a)
-			return backups.SystemStatus{Version: "16.4", Copies: []backups.Copy{}}, nil
+			return backups.SystemStatus{AppVersion: "dev", Version: "16.4", Copies: []backups.Copy{}}, nil
 		},
 		backupFn: func(_ context.Context, a core.Actor) (backups.BackupResult, error) {
 			calls = append(calls, "POST /api/backup")

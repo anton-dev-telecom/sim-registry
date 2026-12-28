@@ -72,6 +72,7 @@ export type AdminData = {
  * Состояние сервера и базы данных.
  */
 export type SystemData = {
+  appVersion: string;
   version: string;
   size: number;
   pool: number;

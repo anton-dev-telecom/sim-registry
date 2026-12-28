@@ -2,6 +2,8 @@
 SQLFLUFF ?= sqlfluff
 MDLINT ?= markdownlint-cli2
 PLATFORM ?= all
+VERSION := $(shell cat version.txt)
+LDFLAGS := -s -w -X github.com/anton-dev-telecom/sim-registry/internal/version.Version=$(VERSION)
 
 all: build
 
@@ -29,11 +31,11 @@ test:
 
 build: ui
 	mkdir -p build
-	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o build/sim-register .
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o build/sim-register .
 
 build-windows: ui
 	mkdir -p build
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/SimRegister.exe .
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$(LDFLAGS)" -o build/SimRegister.exe .
 
 publish: ui
 	@set -e; \
@@ -46,14 +48,14 @@ publish: ui
 	case "$(PLATFORM)" in \
 	  all|linux) \
 	    mkdir -p build/publish/Linux; \
-	    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/publish/Linux/sim-register .; \
+	    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="$(LDFLAGS)" -o build/publish/Linux/sim-register .; \
 	    cp deploy/Create.sql deploy/sim.conf.example deploy/sim-register.service build/publish/Linux/; \
 	    chmod 755 build/publish/Linux/sim-register ;; \
 	esac; \
 	case "$(PLATFORM)" in \
 	  all|windows) \
 	    mkdir -p build/publish/Windows; \
-	    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/publish/Windows/SimRegister.exe .; \
+	    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$(LDFLAGS)" -o build/publish/Windows/SimRegister.exe .; \
 	    cp deploy/Create.sql deploy/sim.conf.example deploy/register-service.ps1 build/publish/Windows/ ;; \
 	esac; \
 	cp README.md Template.xlsx build/publish/; \

@@ -16,7 +16,8 @@
 - Format and lint Go (golangci-lint v2 config in `.golangci.yml`): `golangci-lint fmt` (gofmt + goimports), `golangci-lint run ./...`.
 - Lint SQL (config in `.sqlfluff`, PostgreSQL dialect): `sqlfluff lint migrations deploy/Create.sql`; fix with `sqlfluff fix migrations deploy/Create.sql`. Also run by `make lint` (`SQLFLUFF=/path/to/sqlfluff` override supported).
 - Lint Markdown (config in `.markdownlint-cli2.yaml`; `AGENTS.md` is ignored): `markdownlint-cli2 '**/*.md'`. Also run by `make lint` (`MDLINT=/path/to/markdownlint-cli2` override supported).
-- Binaries go to `build/` (gitignored): `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/sim-register .`; Windows: same with `GOOS=windows` and output `build/SimRegister.exe`.
+- Application version source is `version.txt` (`0.1.0`); `internal/version` defines `var Version = "dev"`. Makefile sets `VERSION := $(shell cat version.txt)` and `LDFLAGS := -s -w -X github.com/anton-dev-telecom/sim-registry/internal/version.Version=$(VERSION)` and passes `-ldflags="$(LDFLAGS)"` in all build targets (`build`, `build-windows`, `publish`). Plain `go build` leaves `version.Version` as `dev`.
+- Binaries go to `build/` (gitignored): `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/anton-dev-telecom/sim-registry/internal/version.Version=$(cat version.txt)" -o build/sim-register .` (or just use `make build`); Windows: same with `GOOS=windows` and output `build/SimRegister.exe`.
 - Rebuild UI before producing a binary whenever `ui/` changed, since the binary embeds `ui/dist/`. `make build` / `make build-windows` do this automatically (`ui` target installs deps if missing and runs `npm run build`). Go itself has no pre-build hook; always use `make build` or run `(cd ui && npm run build)` before `go build`.
 - No CI config exists.
 
@@ -29,7 +30,7 @@
 
 ## Runtime and config gotchas
 - On startup the process `chdir`s to the executable's directory and reads `sim.conf` there (or the path in `SIM_CONFIG`). Format is `KEY=VALUE` lines, no quotes; existing environment variables win over the file.
-- CLI subcommands: `init`, `migrate`, `backup`, `audit-restore`. `init` runs migrations then bootstrap; it needs `INIT_PASSWORD` and creates `admin` only when `staff` is empty.
+- CLI subcommands: `init`, `migrate`, `backup`, `audit-restore`, `version`. `version` prints `SIM Register <version>` and runs before `loadConfig`, so it needs neither `sim.conf` nor PostgreSQL. `init` runs migrations then bootstrap; it needs `INIT_PASSWORD` and creates `admin` only when `staff` is empty.
 - Server refuses to start unless an enabled `Администратор` exists (run `init` first). It serves HTTP only (no TLS). Default `LISTEN=127.0.0.1:38764`; behind a reverse proxy set `PUBLIC_URL` to the external HTTP origin and `TRUST_PROXY=1` when the proxy is on another host.
 - DB config comes from `PG*` env vars (`server.Connect()` plus `lib/pq`). Defaults include `DB_POOL=20`, `PASS_MIN=12`, `BACKUP_DIR=backups`, `BACKUP_TIME=02:00`.
 - Migrations are embedded goose SQL files in `migrations/NNN_*.sql`; add new numbered migrations rather than editing released ones.

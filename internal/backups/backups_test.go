@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
 // unsetEnv removes key from the environment and restores its previous value
@@ -247,6 +249,46 @@ func (c *scheduleStubConn) ExecContext(ctx context.Context, query string, _ []dr
 		return nil, c.drv.execErr
 	}
 	return driver.RowsAffected(1), nil
+}
+
+// QueryContext возвращает строку с версией PostgreSQL и размером БД для
+// Service.System.
+func (c *scheduleStubConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	return &statusStubRows{}, nil
+}
+
+// statusStubRows — однострочный driver.Rows для запроса системного статуса.
+type statusStubRows struct{ done bool }
+
+func (r *statusStubRows) Columns() []string { return []string{"server_version", "pg_database_size"} }
+func (r *statusStubRows) Close() error      { return nil }
+
+func (r *statusStubRows) Next(dest []driver.Value) error {
+	if r.done {
+		return io.EOF
+	}
+	r.done = true
+	dest[0], dest[1] = "16.4", int64(4096)
+	return nil
+}
+
+// TestSystemReturnsAppVersion проверяет, что Service.System заполняет AppVersion
+// из version.Version вместе с версией PostgreSQL.
+func TestSystemReturnsAppVersion(t *testing.T) {
+	prev := version.Version
+	version.Version = "0.1.0-test"
+	t.Cleanup(func() { version.Version = prev })
+	t.Setenv("BACKUP_DIR", t.TempDir())
+	db := sql.OpenDB(scheduleConnector{drv: &scheduleStubDriver{}})
+	defer db.Close()
+	global := core.Actor{Login: "admin", Rights: []string{"backup"}}
+	status, err := (Service{DB: db}).System(context.Background(), global)
+	if err != nil {
+		t.Fatalf("System: %v", err)
+	}
+	if status.AppVersion != "0.1.0-test" || status.Version != "16.4" || status.Size != 4096 {
+		t.Fatalf("status = %#v", status)
+	}
 }
 
 // useScheduleDB подменяет core.DB тестовым пулом до конца теста.

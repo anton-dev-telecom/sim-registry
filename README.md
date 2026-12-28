@@ -71,6 +71,7 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -W -f deploy/Create.sql
 | `./build/sim-register migrate` | Применение миграций |
 | `./build/sim-register backup` | Резервная копия из консоли |
 | `./build/sim-register audit-restore` | Очистка сеансов и запись факта восстановления |
+| `./build/sim-register version` | Показ версии приложения без `sim.conf` и БД |
 
 ## Разработка
 
@@ -85,6 +86,12 @@ make publish PLATFORM=linux   # только Linux
 make publish PLATFORM=windows # только Windows
 make clean         # удалить сборки
 ```
+
+Источник версии приложения — файл `version.txt` в корне репозитория. Цели
+`make` (`build`, `build-windows`, `publish`) читают версию из `version.txt` и
+встраивают её в бинарник через `-ldflags -X`. При обычном `go build` без `make`
+версия равна `dev`. Команда `./build/sim-register version` печатает
+`SIM Register <версия>` и работает без `sim.conf` и PostgreSQL.
 
 После изменений в `ui/` обязательно пересоберите интерфейс: `ui/dist`
 встраивается в бинарник при сборке. Скрипты в `tests/` изменяют данные и

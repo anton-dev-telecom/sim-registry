@@ -16,6 +16,7 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/auth"
 	"github.com/anton-dev-telecom/sim-registry/internal/config"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
+	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
 var backupLock sync.Mutex
@@ -32,17 +33,19 @@ type Copy struct {
 	Date  time.Time
 }
 
-// SystemStatus — доменный результат GET /api/system: версия PostgreSQL, размер
-// БД, список копий, время планировщика, счётчики, аптайм и открытые соединения.
+// SystemStatus — доменный результат GET /api/system: версия приложения, версия
+// PostgreSQL, размер БД, список копий, время планировщика, счётчики, аптайм и
+// открытые соединения.
 type SystemStatus struct {
-	Version  string
-	Size     int64
-	Copies   []Copy
-	Time     string
-	Requests int64
-	Errors   int64
-	Uptime   string
-	Pool     int
+	AppVersion string
+	Version    string
+	Size       int64
+	Copies     []Copy
+	Time       string
+	Requests   int64
+	Errors     int64
+	Uptime     string
+	Pool       int
 }
 
 // Service реализует доменные операции резервного копирования и системного
@@ -144,12 +147,12 @@ func (svc Service) Backup(ctx context.Context, actor core.Actor) (BackupResult, 
 	return BackupResult{Name: name}, nil
 }
 
-// System возвращает системный статус: версию PostgreSQL, размер БД, список
-// .dump-файлов в BACKUP_DIR (пустой список — не-nil срез), время BACKUP_TIME
-// (по умолчанию "02:00"), счётчики запросов/ошибок, аптайм с округлением до
-// секунд и число открытых соединений пула. Требует глобальное право "backup"
-// (403 без обращения к БД); ошибки БД и файловой системы нормализуются через
-// core.ToProblem без раскрытия деталей.
+// System возвращает системный статус: версию приложения, версию PostgreSQL,
+// размер БД, список .dump-файлов в BACKUP_DIR (пустой список — не-nil срез),
+// время BACKUP_TIME (по умолчанию "02:00"), счётчики запросов/ошибок, аптайм
+// с округлением до секунд и число открытых соединений пула. Требует глобальное
+// право "backup" (403 без обращения к БД); ошибки БД и файловой системы
+// нормализуются через core.ToProblem без раскрытия деталей.
 func (svc Service) System(ctx context.Context, actor core.Actor) (SystemStatus, error) {
 	if err := RequireBackupRight(actor); err != nil {
 		return SystemStatus{}, err
@@ -176,6 +179,7 @@ func (svc Service) System(ctx context.Context, actor core.Actor) (SystemStatus, 
 		}
 		copies = append(copies, Copy{Name: v.Name(), Bytes: info.Size(), Date: info.ModTime()})
 	}
+	status.AppVersion = version.Version
 	status.Copies = copies
 	status.Time = config.Env("BACKUP_TIME", "02:00")
 	status.Requests = core.Calls.Load()

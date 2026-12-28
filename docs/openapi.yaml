@@ -843,6 +843,39 @@ paths:
             application/json:
               schema:
                 type: object
+                properties:
+                  appVersion:
+                    type: string
+                    description: Версия приложения
+                  version:
+                    type: string
+                    description: Версия PostgreSQL
+                  size:
+                    type: integer
+                    description: Размер базы данных в байтах
+                  copies:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        bytes:
+                          type: integer
+                        date:
+                          type: string
+                          format: date-time
+                  time:
+                    type: string
+                    description: Время планового копирования
+                  requests:
+                    type: integer
+                  errors:
+                    type: integer
+                  uptime:
+                    type: string
+                  pool:
+                    type: integer
         default:
           description: Ошибка проверки, доступа или конфликт
           content:

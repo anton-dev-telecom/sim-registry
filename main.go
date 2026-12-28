@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -14,6 +15,7 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/config"
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 	"github.com/anton-dev-telecom/sim-registry/internal/server"
+	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
 //go:embed all:ui/dist migrations docs/openapi.yaml
@@ -33,7 +35,8 @@ func loadConfig() {
 	}
 }
 
-// main recovers fatal panics (logging and exiting with code 1), loads
+// main recovers fatal panics (logging and exiting with code 1), handles the
+// version subcommand (version) without loading configuration, loads
 // configuration, and dispatches either to the Windows service runner or to CLI
 // subcommands (migrate, init, backup, audit-restore). Without
 // arguments it starts the HTTP server and blocks until SIGINT or SIGTERM
@@ -45,6 +48,10 @@ func main() {
 			os.Exit(1)
 		}
 	}()
+	if len(os.Args) > 1 && os.Args[1] == "version" {
+		fmt.Println("SIM Register", version.Version)
+		return
+	}
 	loadConfig()
 	if service() {
 		return
@@ -64,7 +71,7 @@ func main() {
 			_, e := core.DB.Exec("DELETE FROM sessions; DELETE FROM previews; INSERT INTO audit_log(actor,ip,action,detail) VALUES('console','local','Восстановление','База восстановлена администратором')")
 			core.Check(e)
 		default:
-			core.Fail("init | migrate | backup | audit-restore")
+			core.Fail("init | migrate | backup | audit-restore | version")
 		}
 		return
 	}
