@@ -1,23 +1,25 @@
+---
 openapi: 3.0.3
 info:
   title: Реестр SIM
   version: 0.1.0
-  description: Каждый запрос изменения и POST-запрос требует X-Registry со значением
-    sim. Сеанс передаётся через cookie sim_session. Доступ зависит от роли и подразделения.
+  description: Каждый запрос изменения и POST-запрос требует X-Registry со
+    значением sim. Сеанс передаётся через cookie sim_session. Доступ зависит от
+    роли и подразделения.
 security:
-- session: []
+  - session: []
 paths:
   /api/login:
     post:
       summary: Вход. При challenge повторите запрос с кодом
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -88,13 +90,13 @@ paths:
     post:
       summary: Смена пароля
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -125,13 +127,13 @@ paths:
     post:
       summary: Двухфакторная защита. При отключении не передавайте secret
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -162,13 +164,13 @@ paths:
     post:
       summary: Выход
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -209,14 +211,14 @@ paths:
     get:
       summary: До 200 различных значений
       parameters:
-      - name: col
-        in: query
-        schema:
-          type: integer
-      - name: q
-        in: query
-        schema:
-          type: string
+        - name: col
+          in: query
+          schema:
+            type: integer
+        - name: q
+          in: query
+          schema:
+            type: string
       responses:
         '200':
           description: Успешно
@@ -239,13 +241,13 @@ paths:
     post:
       summary: Поиск, сортировка и фильтры
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -276,13 +278,13 @@ paths:
     post:
       summary: Экспорт выборки
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -307,13 +309,13 @@ paths:
     post:
       summary: Создание с ID 0
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -336,13 +338,13 @@ paths:
     put:
       summary: Изменение с текущим Version
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -366,10 +368,10 @@ paths:
     get:
       summary: История номера
       parameters:
-      - name: id
-        in: query
-        schema:
-          type: integer
+        - name: id
+          in: query
+          schema:
+            type: integer
       responses:
         '200':
           description: Успешно
@@ -387,13 +389,13 @@ paths:
     post:
       summary: До 500 пар ID и Version
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -442,13 +444,13 @@ paths:
     post:
       summary: Изменение справочника
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -476,13 +478,13 @@ paths:
     delete:
       summary: Изменение справочника
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -509,16 +511,16 @@ paths:
                   type: string
   /api/preview:
     post:
-      summary: Первый вызов stage=headers. Второй с mapping в виде JSON-массива индексов,
-        -1 означает пропуск.
+      summary: Первый вызов stage=headers. Второй с mapping в виде JSON-массива
+        индексов, -1 означает пропуск.
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -549,23 +551,23 @@ paths:
                 mode:
                   type: string
                   enum:
-                  - add
-                  - update
+                    - add
+                    - update
   /api/report:
     get:
       summary: Отчёт за текущий сеанс
       parameters:
-      - name: id
-        in: query
-        schema:
-          type: string
-      - name: type
-        in: query
-        schema:
-          type: string
-          enum:
-          - duplicates
-          - errors
+        - name: id
+          in: query
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum:
+              - duplicates
+              - errors
       responses:
         '200':
           description: Успешно
@@ -584,13 +586,13 @@ paths:
     post:
       summary: Подтвердить загрузку
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -617,13 +619,13 @@ paths:
     post:
       summary: Откатить загрузку
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -669,14 +671,14 @@ paths:
     get:
       summary: Журнал. 50 записей и одна для проверки продолжения
       parameters:
-      - name: page
-        in: query
-        schema:
-          type: integer
-      - name: q
-        in: query
-        schema:
-          type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: q
+          in: query
+          schema:
+            type: string
       responses:
         '200':
           description: Успешно
@@ -713,13 +715,13 @@ paths:
     put:
       summary: Создать или изменить пользователя
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -743,7 +745,8 @@ paths:
                 existing:
                   type: boolean
                   default: false
-                  description: При изменении укажите true. По умолчанию создаётся новая запись.
+                  description: При изменении укажите true. По умолчанию
+                    создаётся новая запись.
                 login:
                   type: string
                 password:
@@ -762,13 +765,13 @@ paths:
     put:
       summary: Создать или изменить роль
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -792,7 +795,8 @@ paths:
                 existing:
                   type: boolean
                   default: false
-                  description: При изменении укажите true. По умолчанию создаётся новая запись.
+                  description: При изменении укажите true. По умолчанию
+                    создаётся новая запись.
                 name:
                   type: string
                 rights:
@@ -803,13 +807,13 @@ paths:
     delete:
       summary: Завершить сеанс
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -886,13 +890,13 @@ paths:
     post:
       summary: Сделать резервную копию
       parameters:
-      - in: header
-        name: X-Registry
-        required: true
-        schema:
-          type: string
-          enum:
-          - 'sim'
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
       responses:
         '200':
           description: Успешно
@@ -948,7 +952,7 @@ paths:
               schema:
                 type: string
       security:
-      - metrics: []
+        - metrics: []
 components:
   securitySchemes:
     session:
@@ -972,9 +976,9 @@ components:
             type: string
           minItems: 13
           maxItems: 13
-          description: Назначение, номер (10 цифр), ICC, IPv4, оператор, тариф, место,
-            документооборот, примечание, ПЭУ, статус, подразделение, устройство. Нумерация
-            с 0.
+          description: Назначение, номер (10 цифр), ICC, IPv4, оператор, тариф,
+            место, документооборот, примечание, ПЭУ, статус, подразделение,
+            устройство. Нумерация с 0.
     Filter:
       type: object
       properties:
@@ -983,15 +987,15 @@ components:
         op:
           type: string
           enum:
-          - contains
-          - not
-          - eq
-          - neq
-          - start
-          - end
-          - empty
-          - filled
-          - list
+            - contains
+            - not
+            - eq
+            - neq
+            - start
+            - end
+            - empty
+            - filled
+            - list
         value:
           type: string
         values:

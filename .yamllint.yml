@@ -1,0 +1,10 @@
+---
+extends: default
+
+ignore: |
+  .git/
+  build/
+  node_modules/
+  ui/node_modules/
+  ui/dist/
+  .serena/

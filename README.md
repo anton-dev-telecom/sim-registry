@@ -77,7 +77,8 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -W -f deploy/Create.sql
 
 ```sh
 make test          # Go-тесты
-make lint          # ESLint, go vet, sqlfluff, markdownlint
+make lint          # ESLint, go vet, sqlfluff, yamllint, markdownlint
+make yaml-lint     # yamllint
 make md-lint       # markdownlint
 make build         # интерфейс + сервер Linux
 make build-windows # интерфейс + сервер Windows
@@ -101,7 +102,8 @@ make clean         # удалить сборки
 
 - Go unit-тесты `go test ./... -count=1`;
 - `golangci-lint run ./...`;
-- `sqlfluff lint migrations deploy/Create.sql` и `markdownlint-cli2 '**/*.md'`;
+- `sqlfluff lint migrations deploy/Create.sql`, `yamllint .` и
+  `markdownlint-cli2 '**/*.md'`;
 - `npm ci`, `npm run lint` и `npm run build` в каталоге `ui/`.
 
 Интеграционные тесты `internal/dbtest` в CI пропускаются, так как

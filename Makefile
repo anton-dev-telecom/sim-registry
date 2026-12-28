@@ -1,5 +1,6 @@
-.PHONY: all clean ui sql-lint md-lint lint test build build-windows publish
+.PHONY: all clean ui sql-lint yaml-lint md-lint lint test build build-windows publish
 SQLFLUFF ?= sqlfluff
+YAMLLINT ?= yamllint
 MDLINT ?= markdownlint-cli2
 PLATFORM ?= all
 VERSION := $(shell cat version.txt)
@@ -17,6 +18,9 @@ ui:
 sql-lint:
 	$(SQLFLUFF) lint migrations deploy/Create.sql
 
+yaml-lint:
+	$(YAMLLINT) .
+
 md-lint:
 	$(MDLINT) '**/*.md'
 
@@ -24,6 +28,7 @@ lint:
 	cd ui && { [ -d node_modules ] || npm ci; } && npm run lint
 	go vet ./...
 	$(MAKE) sql-lint
+	$(MAKE) yaml-lint
 	$(MAKE) md-lint
 
 test:
