@@ -69,7 +69,6 @@ cp deploy/sim.conf.example build/sim.conf
 | Команда | Назначение |
 | --- | --- |
 | `./build/sim-register` | Запуск сервера (миграции применяются автоматически при старте) |
-| `./build/sim-register migrate` | Применение миграций без запуска HTTP-сервера |
 | `./build/sim-register backup` | Резервная копия из консоли |
 | `./build/sim-register audit-restore` | Очистка сеансов и запись факта восстановления |
 | `./build/sim-register version` | Показ версии приложения без `sim.conf` и БД |
