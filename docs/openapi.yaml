@@ -52,6 +52,117 @@ paths:
                 code:
                   type: string
       security: []
+  /api/setup:
+    get:
+      summary: Статус первичной настройки
+      description: Публичный маршрут без сеанса. В обычном режиме всегда
+        возвращает {"required":false}. В режиме первичной настройки возвращает
+        {"required":true,"password_min":N} либо {"required":false}, если
+        настройка уже не требуется.
+      parameters: []
+      responses:
+        '200':
+          description: Статус первичной настройки и минимальная длина пароля
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required:
+                      - required
+                    properties:
+                      required:
+                        type: boolean
+                        enum:
+                          - false
+                        description: Первичная настройка не требуется
+                  - type: object
+                    required:
+                      - required
+                      - password_min
+                    properties:
+                      required:
+                        type: boolean
+                        enum:
+                          - true
+                        description: Требуется создание первого администратора
+                      password_min:
+                        type: integer
+                        description: Минимальная длина пароля (PASS_MIN, по
+                          умолчанию 12)
+        default:
+          description: Ошибка БД или внутренняя ошибка
+          content:
+            text/plain:
+              schema:
+                type: string
+      security: []
+    post:
+      summary: Создание первого администратора
+      description: Доступен только в режиме первичной настройки и не требует
+        сеанса. Создаёт первого администратора с произвольным логином (роль
+        Администратор). Логин очищается от пробелов по краям, приводится к
+        нижнему регистру и должен иметь длину от 1 до 120 символов. Пароль
+        должен быть от PASS_MIN символов (по умолчанию 12) до 256 байт. После
+        успеха сервер переключается в обычный режим без перезапуска. В обычном
+        режиме маршрут не зарегистрирован и возвращает 405.
+      parameters:
+        - in: header
+          name: X-Registry
+          required: true
+          schema:
+            type: string
+            enum:
+              - 'sim'
+      responses:
+        '200':
+          description: Администратор создан, возвращает {"success":true}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+        '400':
+          description: Некорректный JSON, логин или пароль
+          content:
+            text/plain:
+              schema:
+                type: string
+        '403':
+          description: Отсутствует или неверен X-Registry либо Origin
+          content:
+            text/plain:
+              schema:
+                type: string
+        '409':
+          description: Первичная настройка уже выполнена
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          description: Другая ошибка (413 при превышении лимита тела, 500)
+          content:
+            text/plain:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - login
+                - password
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+      security: []
   /api/me:
     get:
       summary: Профиль
