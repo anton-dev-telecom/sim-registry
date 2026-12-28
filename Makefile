@@ -58,5 +58,6 @@ publish: ui
 	    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$(LDFLAGS)" -o build/publish/Windows/SimRegister.exe .; \
 	    cp deploy/Create.sql deploy/sim.conf.example deploy/register-service.ps1 build/publish/Windows/ ;; \
 	esac; \
-	cp LICENSE NOTICE README.md Template.xlsx build/publish/; \
+	cp LICENSE NOTICE README.md build/publish/; \
+	cp deploy/Template.xlsx build/publish/; \
 	cp -R docs licenses build/publish/
