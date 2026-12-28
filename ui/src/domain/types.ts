@@ -79,6 +79,4 @@ export type SystemData = {
   uptime: string | number;
   requests: number;
   errors: number;
-  time: string;
-  copies: D[];
 };
