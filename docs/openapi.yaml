@@ -696,6 +696,10 @@ paths:
   /api/apply:
     post:
       summary: Подтвердить загрузку
+      description: Применяет проверенный предпросмотр одной транзакцией без
+        автоматической резервной копии. Требует право import. После успеха
+        удаляет предпросмотр. Повторное применение того же предпросмотра
+        невозможно.
       parameters:
         - in: header
           name: X-Registry
@@ -729,6 +733,9 @@ paths:
   /api/undo:
     post:
       summary: Откатить загрузку
+      description: Откатывает загрузку целиком. Требует пустое подразделение
+        (полный охват) и права import, edit, archive, icc. Возвращает ошибку,
+        если записи менялись после импорта или загрузка уже отменена.
       parameters:
         - in: header
           name: X-Registry
@@ -912,8 +919,19 @@ paths:
                   type: string
                 rights:
                   type: array
+                  description: Список прав роли. Роль Администратор изменить
+                    нельзя.
                   items:
                     type: string
+                    enum:
+                      - create
+                      - edit
+                      - icc
+                      - archive
+                      - import
+                      - export
+                      - audit
+                      - catalog
   /api/sessions:
     delete:
       summary: Завершить сеанс
@@ -949,11 +967,14 @@ paths:
                   type: string
   /api/system:
     get:
-      summary: Мониторинг
+      summary: Состояние системы
+      description: Доступен только администратору. Требует право "*" и пустое
+        подразделение учётной записи. Возвращает версию приложения, версию
+        PostgreSQL и показатели работы процесса. Иначе возвращает 403.
       parameters: []
       responses:
         '200':
-          description: Успешно
+          description: Показатели состояния системы
           content:
             application/json:
               schema:
@@ -968,65 +989,24 @@ paths:
                   size:
                     type: integer
                     description: Размер базы данных в байтах
-                  copies:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        bytes:
-                          type: integer
-                        date:
-                          type: string
-                          format: date-time
-                  time:
-                    type: string
-                    description: Время планового копирования
                   requests:
                     type: integer
+                    description: Число запросов к /api/ с момента запуска
                   errors:
                     type: integer
+                    description: Число ответов /api/ с ошибкой HTTP
                   uptime:
                     type: string
+                    description: Время работы процесса приложения
                   pool:
                     type: integer
+                    description: Число открытых соединений пула БД
         default:
-          description: Ошибка проверки, доступа или конфликт
+          description: Ошибка доступа (401 без сеанса, 403 не администратору)
           content:
             text/plain:
               schema:
                 type: string
-  /api/backup:
-    post:
-      summary: Сделать резервную копию
-      parameters:
-        - in: header
-          name: X-Registry
-          required: true
-          schema:
-            type: string
-            enum:
-              - 'sim'
-      responses:
-        '200':
-          description: Успешно
-          content:
-            application/json:
-              schema:
-                type: object
-        default:
-          description: Ошибка проверки, доступа или конфликт
-          content:
-            text/plain:
-              schema:
-                type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
   /healthz:
     get:
       summary: Доступность БД
