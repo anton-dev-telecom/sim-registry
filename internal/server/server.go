@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -60,25 +59,64 @@ func Handler(assets fs.FS) http.Handler {
 	)
 }
 
-// Serve connects to the database, optionally runs migrations and bootstrap
-// (AUTO_MIGRATE=1), refuses to start without an enabled "Администратор", and
-// serves HTTP on LISTEN (default "127.0.0.1:38764") alongside the backup
-// scheduler until ctx is cancelled, allowing up to 25 seconds for graceful
-// shutdown. Returns nil on clean shutdown or the listener error.
+// hasEnabledAdmin проверяет в core.DB наличие включённого сотрудника с ролью
+// «Администратор».
+func hasEnabledAdmin(ctx context.Context) (bool, error) {
+	var exists bool
+	err := core.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM staff WHERE enabled AND role='Администратор')").Scan(&exists)
+	return exists, err
+}
+
+// selectRootHandler выбирает корневой HTTP-обработчик сервера после миграций.
+// Вызывает svc.SetupRequired(ctx): если настройка требуется, возвращает
+// SwitchingHandler с SetupHandler, который после успешного создания первого
+// администратора атомарно переключается на обычный Handler(assets) без
+// перезапуска процесса. Если настройка не требуется, проверяет через activeAdmin
+// (при nil — через hasEnabledAdmin) наличие включённого «Администратора» и
+// возвращает обычный Handler(assets) либо ошибку «Нет активного администратора».
+// Ошибки SetupRequired и activeAdmin возвращаются вызывающему без паники.
+func selectRootHandler(ctx context.Context, assets fs.FS, svc SetupService, activeAdmin func(context.Context) (bool, error)) (http.Handler, error) {
+	required, err := svc.SetupRequired(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if required {
+		switcher := NewSwitchingHandler(nil)
+		switcher.Set(SetupHandler(assets, svc, func() {
+			switcher.Set(Handler(assets))
+		}))
+		return switcher, nil
+	}
+	if activeAdmin == nil {
+		activeAdmin = hasEnabledAdmin
+	}
+	exists, err := activeAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, errors.New("Нет активного администратора")
+	}
+	return Handler(assets), nil
+}
+
+// Serve connects to the database and always applies migrations (Migrate) at
+// startup. It does not run Bootstrap. It selects the root handler via
+// selectRootHandler: setup mode (SetupHandler behind a SwitchingHandler that
+// switches to normal Handler without process restart after initial admin
+// creation) when SetupRequired is true, or normal Handler after verifying an
+// enabled "Администратор" exists. Startup failures panic via core.Check. Serves
+// HTTP on LISTEN (default "127.0.0.1:38764") alongside the backup scheduler
+// until ctx is cancelled, allowing up to 25 seconds for graceful shutdown.
+// Returns nil on clean shutdown or the listener error.
 func Serve(ctx context.Context, assets fs.FS) error {
 	Connect()
 	defer core.DB.Close()
-	if os.Getenv("AUTO_MIGRATE") == "1" {
-		Migrate(assets)
-		auth.Bootstrap()
-	}
-	var exists bool
-	core.Check(core.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM staff WHERE enabled AND role='Администратор')").Scan(&exists))
-	if !exists {
-		core.Fail("Сначала выполните init")
-	}
+	Migrate(assets)
+	root, err := selectRootHandler(ctx, assets, auth.Service{DB: core.DB}, nil)
+	core.Check(err)
 	addr := config.Env("LISTEN", "127.0.0.1:38764")
-	srv := http.Server{Addr: addr, Handler: Handler(assets), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second}
+	srv := http.Server{Addr: addr, Handler: root, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second}
 	schedCtx, stopScheduler := context.WithCancel(ctx)
 	schedulerDone := make(chan struct{})
 	go func() {

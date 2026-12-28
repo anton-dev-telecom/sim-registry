@@ -44,7 +44,8 @@ func newPass(s string) (string, error) {
 // Bootstrap создаёт начальную учётную запись «admin» с ролью «Администратор»,
 // если таблица staff пуста. Требует INIT_PASSWORD (паникует через core.Fail при
 // пустом значении), пишет напоминание удалить его из настроек и ничего не делает,
-// когда сотрудники уже есть. Используется только CLI init и startup AUTO_MIGRATE.
+// когда сотрудники уже есть. Используется только командой CLI init и не
+// вызывается при старте сервера.
 func Bootstrap() {
 	var exists bool
 	core.Check(core.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM staff)").Scan(&exists))
