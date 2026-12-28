@@ -96,7 +96,7 @@ func Serve(ctx context.Context, assets fs.FS) error {
 		defer cancel()
 		_ = srv.Shutdown(c)
 	}()
-	log.Println("SIM Register 3.0", addr)
+	log.Println("SIM Register", addr)
 	e := srv.ListenAndServe()
 	if errors.Is(e, http.ErrServerClosed) {
 		<-stopped

@@ -5,7 +5,7 @@
 import { CardSim } from "lucide-react";
 
 /**
- * Показывает название «Реестр SIM 3.0» со значком SIM-карты.
+ * Показывает название «Реестр SIM» со значком SIM-карты.
  */
 export function Brand() {
   return (
@@ -13,7 +13,7 @@ export function Brand() {
       <i>
         <CardSim size={24} />
       </i>
-      Реестр SIM <small>3.0</small>
+      Реестр SIM
     </div>
   );
 }

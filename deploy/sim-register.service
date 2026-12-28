@@ -1,5 +1,5 @@
 [Unit]
-Description=SIM Register 3
+Description=SIM Register
 After=network-online.target postgresql.service
 Wants=network-online.target
 

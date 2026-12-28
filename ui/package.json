@@ -1,6 +1,6 @@
 {
   "name": "sim-register-ui",
-  "version": "3.0.0",
+  "version": "0.1.0",
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "test": "tsc",

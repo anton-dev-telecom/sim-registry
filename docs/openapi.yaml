@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Реестр SIM
-  version: 3.0.0
+  version: 0.1.0
   description: Каждый запрос изменения и POST-запрос требует X-Registry со значением
     3. Сеанс передаётся через cookie sim3. Доступ зависит от роли и подразделения.
 security:
