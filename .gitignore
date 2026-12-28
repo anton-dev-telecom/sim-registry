@@ -6,7 +6,6 @@ sim.conf
 # Build artifacts
 /build/
 Linux/
-Windows/
 *.test
 *.out
 

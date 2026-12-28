@@ -35,11 +35,10 @@ func loadConfig() {
 
 // main recovers fatal panics (logging and exiting with code 1), handles the
 // version subcommand (version) without loading configuration, loads
-// configuration, and dispatches either to the Windows service runner or to CLI
-// subcommands (audit-restore). Without arguments it starts the
-// HTTP server via server.Serve, which applies migrations automatically at
-// startup and selects the initial setup or normal mode, and blocks until
-// SIGINT or SIGTERM triggers graceful shutdown.
+// configuration, and dispatches CLI subcommands (audit-restore). Without
+// arguments it starts the HTTP server via server.Serve, which applies migrations
+// automatically at startup and selects the initial setup or normal mode, and
+// blocks until SIGINT or SIGTERM triggers graceful shutdown.
 func main() {
 	defer func() {
 		if e := recover(); e != nil {
@@ -52,9 +51,6 @@ func main() {
 		return
 	}
 	loadConfig()
-	if service() {
-		return
-	}
 	if len(os.Args) > 1 {
 		server.Connect()
 		defer core.DB.Close()

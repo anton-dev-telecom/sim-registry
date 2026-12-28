@@ -33,7 +33,7 @@
 | `golang.org/x/crypto` | 0.62.0 | BSD-3-Clause | Пароли и шифрование | `go/golang.org_x_crypto.txt` |
 | `golang.org/x/net` | 0.65.0 | BSD-3-Clause | Сетевые функции LDAP | `go/golang.org_x_net.txt` |
 | `golang.org/x/sync` | 0.25.0 | BSD-3-Clause | Синхронизация | `go/golang.org_x_sync.txt` |
-| `golang.org/x/sys` | 0.51.0 | BSD-3-Clause | Служба Windows и системные вызовы | `go/golang.org_x_sys.txt` |
+| `golang.org/x/sys` | 0.51.0 | BSD-3-Clause | Системные вызовы | `go/golang.org_x_sys.txt` |
 | `golang.org/x/text` | 0.45.0 | BSD-3-Clause | Обработка текста | `go/golang.org_x_text.txt` |
 
 ## Веб-интерфейс (UI)
