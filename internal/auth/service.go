@@ -139,8 +139,18 @@ func RequireGlobal(actor core.Actor, s string) error {
 	return nil
 }
 
+// normalizeLogin обрезает пробелы по краям логина, приводит его к нижнему
+// регистру и проверяет, что результат непустой и не длиннее 120 байт.
+// Код и сообщение ошибки при ok == false определяет вызывающий метод:
+// Login возвращает 400 «Проверьте длину данных», SaveUser — 403
+// «Нет доступа к этой операции», CreateInitialAdmin — 400 «Проверьте логин».
+func normalizeLogin(raw string) (string, bool) {
+	login := strings.ToLower(strings.TrimSpace(raw))
+	return login, login != "" && len(login) <= 120
+}
+
 // Login выполняет вход пользователя:
-//   - нормализует логин и проверяет длины полей (400);
+//   - нормализует логин и проверяет его непустое значение и длины полей (400);
 //   - применяет throttle по IP+логину и ограничение параллельных хеширований (429);
 //   - проверяет локальный пароль или LDAPS-bind и наличие включённой записи;
 //   - при необходимости второго фактора возвращает LoginResult{Challenge: true};
@@ -152,8 +162,8 @@ func RequireGlobal(actor core.Actor, s string) error {
 // а вызывающему возвращается ошибка 401 «Проверьте логин, пароль и одноразовый код».
 // Счётчик неудачных попыток сбрасывается только после успешной фиксации сеанса.
 func (s Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
-	login := strings.ToLower(strings.TrimSpace(in.Login))
-	if len(login) > 120 || len(in.Password) > 512 {
+	login, ok := normalizeLogin(in.Login)
+	if !ok || len(in.Password) > 512 {
 		return LoginResult{}, core.Problem{Code: 400, Msg: "Проверьте длину данных"}
 	}
 	actor := core.Actor{Login: login, IP: in.IP}
@@ -427,8 +437,8 @@ func (s Service) SaveUser(ctx context.Context, actor core.Actor, in UserInput) e
 	if err := RequireGlobal(actor, "users"); err != nil {
 		return err
 	}
-	login := strings.ToLower(strings.TrimSpace(in.Login))
-	if login == "" || len(login) > 120 || login == actor.Login {
+	login, ok := normalizeLogin(in.Login)
+	if !ok || login == actor.Login {
 		return core.Problem{Code: 403, Msg: "Нет доступа к этой операции"}
 	}
 	if in.Directory && !strings.HasPrefix(os.Getenv("LDAP_URL"), "ldaps://") {
