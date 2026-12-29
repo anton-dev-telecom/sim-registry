@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 
 	"github.com/anton-dev-telecom/sim-registry/internal/core"
 )
@@ -381,7 +382,7 @@ func (svc Service) Bulk(ctx context.Context, actor core.Actor, in BulkInput) err
 // значение справочника из in. Требует глобального права "catalog" (403), обрезает
 // название и проверяет поле и непустое имя (400 «Проверьте название»), затем в
 // транзакции выполняет INSERT или DELETE и пишет аудит «Справочник» с detail
-// "<method> <Поле> · <имя>".
+// "<method> <Поле> · <имя>". При удалении используемого значения возвращает 400.
 func (svc Service) CatalogMutate(ctx context.Context, actor core.Actor, method string, in CatalogInput) error {
 	if err := RequireGlobal(actor, "catalog"); err != nil {
 		return err
@@ -397,6 +398,13 @@ func (svc Service) CatalogMutate(ctx context.Context, actor core.Actor, method s
 			s = "DELETE FROM " + t + " WHERE name=$1"
 		}
 		if _, err := tx.ExecContext(ctx, s, in.Name); err != nil {
+			var se interface {
+				error
+				SQLState() string
+			}
+			if method == "DELETE" && errors.As(err, &se) && pqerror.Code(se.SQLState()) == pqerror.ForeignKeyViolation {
+				return core.Problem{Code: 400, Msg: "Нельзя удалить значение: оно используется в карточках или учётных записях"}
+			}
 			return err
 		}
 		return tx.Audit(ctx, "Справочник", method+" "+Fields[in.Col]+" · "+in.Name)

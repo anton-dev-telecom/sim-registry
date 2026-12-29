@@ -1073,4 +1073,28 @@ func TestCardsServiceWriteFlows(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("catalog delete foreign key violation returns 400 and rolls back", func(t *testing.T) {
+		silenceLogs(t)
+		cfg := &stubDBConfig{
+			queryRowsByMatch: map[string][][]driver.Value{
+				"UPDATE sessions SET seen=now()": {{"admin", "Администратор", "", "{catalog}", false}},
+			},
+			execErrByMatch: map[string]error{
+				"DELETE FROM operators WHERE name=$1": &fakeSQLError{state: "23503"},
+			},
+		}
+		useStubDB(t, cfg)
+		rec := httptest.NewRecorder()
+		Handler(testAssets()).ServeHTTP(rec, newAuthTestRequest(http.MethodDelete, "/api/catalog", `{"col":4,"name":"МТС"}`, "tok"))
+		assertPlainError(t, rec, http.StatusBadRequest, "Нельзя удалить значение: оно используется в карточках или учётных записях\n")
+		if cfg.commits.Load() != 0 || cfg.rollbacks.Load() != 1 {
+			t.Fatalf("commits=%d rollbacks=%d", cfg.commits.Load(), cfg.rollbacks.Load())
+		}
+		for _, ex := range cfg.recordedExecs() {
+			if strings.Contains(ex.query, "INSERT INTO audit_log") {
+				t.Fatalf("audit must not run after failed catalog deletion: %q", ex.query)
+			}
+		}
+	})
 }
