@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"time"
@@ -32,14 +31,4 @@ func metrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = fmt.Fprintf(w, "sim_requests_total %d\nsim_errors_total %d\nsim_db_busy %d\nsim_uptime_seconds %.0f\n", core.Calls.Load(), core.Failures.Load(), core.DB.Stats().InUse, time.Since(core.Opened).Seconds())
-}
-
-// openAPI возвращает обработчик GET /openapi.yaml, отдающий docs/openapi.yaml
-// из встроенных ресурсов с Content-Type application/yaml.
-func openAPI(assets fs.FS) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		b, _ := fs.ReadFile(assets, "docs/openapi.yaml")
-		w.Header().Set("Content-Type", "application/yaml")
-		_, _ = w.Write(b)
-	})
 }

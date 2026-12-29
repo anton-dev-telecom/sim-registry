@@ -16,7 +16,7 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/version"
 )
 
-//go:embed all:ui/dist migrations docs/openapi.yaml
+//go:embed all:ui/dist migrations
 var assets embed.FS
 
 // loadConfig changes the working directory to the executable's directory and

@@ -20,11 +20,6 @@
           "type": "json",
           "path": "ui/package-lock.json",
           "jsonpath": "$.packages[\"\"].version"
-        },
-        {
-          "type": "yaml",
-          "path": "docs/openapi.yaml",
-          "jsonpath": "$.info.version"
         }
       ]
     }

@@ -5,8 +5,8 @@
 
 Сервер обслуживает рабочие места по HTTP, отдаёт встроенный веб-интерфейс и API.
 Клиентам не нужны клиент PostgreSQL или дополнительные программы — только
-современный браузер. Статические файлы интерфейса, SQL-миграции и OpenAPI
-встроены в исполняемый файл.
+современный браузер. Статические файлы интерфейса и SQL-миграции встроены
+в исполняемый файл.
 
 ## Возможности
 
@@ -148,7 +148,7 @@ make clean         # удалить сборки
 | `migrations/` | SQL-миграции Goose |
 | `deploy/` | Шаблоны `sim.conf`, `Create.sql` и systemd, шаблон импорта `Template.xlsx` |
 | `deploy/deb/` | Шаблон `control`, `conffiles`, `copyright`, `changelog` и maintainer-скрипты пакета `.deb` |
-| `docs/` | Документация, OpenAPI и примеры мониторинга |
+| `docs/` | Документация и примеры мониторинга |
 | `licenses/` | Лицензии сторонних компонентов и их индекс |
 
 ## Лицензии
@@ -222,8 +222,7 @@ refactor!: rename system status response fields
 
 - `version.txt` (стратегия `release-type: "simple"`);
 - `ui/package.json` (`$.version`);
-- `ui/package-lock.json` (`$.version` и `$.packages[""].version`);
-- `docs/openapi.yaml` (`$.info.version`).
+- `ui/package-lock.json` (`$.version` и `$.packages[""].version`).
 
 Параметры выпуска заданы в `release-please-config.json` и
 `.release-please-manifest.json`. Начальная версия первого выпуска — `0.1.0`
@@ -239,7 +238,7 @@ create and approve pull requests». Она находится в `Settings` → 
 2. Дождитесь завершения workflow `release-please` в GitHub Actions.
 3. Откройте release PR, созданный release-please.
 4. Проверьте `CHANGELOG.md` и `version.txt` в этом PR.
-5. Сверьте версию в `ui/package.json` и `docs/openapi.yaml` с `version.txt`.
+5. Сверьте версию в `ui/package.json` и `ui/package-lock.json` с `version.txt`.
 6. Влейте release PR в ветку `master`.
 7. Убедитесь, что release-please создал тег `v<версия>` и GitHub Release.
 8. Проверьте значение новой версии для `"."` в `.release-please-manifest.json`.
@@ -259,7 +258,6 @@ GitHub Release и значение `0.1.0` в `.release-please-manifest.json`. �
 - [Архитектура](docs/architecture.md)
 - [Сборка и пакеты поставки](docs/packaging.md)
 - [Настройка sim.conf](docs/reference/config.md)
-- [OpenAPI](docs/openapi.yaml)
 - [Мониторинг](docs/monitoring/)
 
 ## Безопасность

@@ -3,9 +3,8 @@
 Версия приложения берётся из `version.txt` (`VERSION` в `Makefile`). Цели
 `build`, `deb` и `publish` передают её в компоновщик Go через `LDFLAGS`
 (`-X .../internal/version.Version=$(VERSION)`). Простой вызов `go build` без
-`make` оставляет версию `dev`. Бинарник встраивает каталог `ui/dist`, миграции
-`migrations` и файл `docs/openapi.yaml` через директивы `//go:embed` в
-`main.go`.
+`make` оставляет версию `dev`. Бинарник встраивает каталог `ui/dist` и миграции
+`migrations` через директивы `//go:embed` в `main.go`.
 
 ## Цели `build`, `deb` и `publish`
 

@@ -47,7 +47,6 @@ func TestSelectRootHandlerSetupRequired(t *testing.T) {
 		{http.MethodPost, "/api/login"},
 		{http.MethodGet, "/api/values"},
 		{http.MethodGet, "/metrics"},
-		{http.MethodGet, "/openapi.yaml"},
 		{http.MethodGet, "/healthz"},
 	} {
 		rec := doSetupRequest(h, setupHTTPRequest(tc.method, tc.path, "", map[string]string{"X-Registry": "sim"}))
@@ -83,8 +82,8 @@ func TestSelectRootHandlerNormalWithActiveAdmin(t *testing.T) {
 	if rec := doSetupRequest(h, setupHTTPRequest(http.MethodGet, "/healthz", "", nil)); rec.Code != http.StatusOK || rec.Body.String() != "ok" {
 		t.Fatalf("GET /healthz: status=%d body=%q", rec.Code, rec.Body.String())
 	}
-	if rec := doSetupRequest(h, setupHTTPRequest(http.MethodGet, "/openapi.yaml", "", nil)); rec.Code != http.StatusOK {
-		t.Fatalf("GET /openapi.yaml: status=%d, want 200", rec.Code)
+	if rec := doSetupRequest(h, setupHTTPRequest(http.MethodGet, "/openapi.yaml", "", nil)); rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /openapi.yaml: status=%d, want 404", rec.Code)
 	}
 	if rec := doSetupRequest(h, setupHTTPRequest(http.MethodGet, "/api/me", "", nil)); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("GET /api/me without session: status=%d, want 401", rec.Code)
@@ -225,8 +224,8 @@ func TestSelectRootHandlerSwitchAfterSetup(t *testing.T) {
 	if createCalls != 1 {
 		t.Fatalf("CreateInitialAdmin called again after switch: %d", createCalls)
 	}
-	if rec := doSetupRequest(h, setupHTTPRequest(http.MethodGet, "/openapi.yaml", "", nil)); rec.Code != http.StatusOK {
-		t.Fatalf("after switch GET /openapi.yaml: status=%d, want 200", rec.Code)
+	if rec := doSetupRequest(h, setupHTTPRequest(http.MethodGet, "/openapi.yaml", "", nil)); rec.Code != http.StatusNotFound {
+		t.Fatalf("after switch GET /openapi.yaml: status=%d, want 404", rec.Code)
 	}
 	if rec := doSetupRequest(h, setupHTTPRequest(http.MethodGet, "/api/me", "", nil)); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("after switch GET /api/me: status=%d, want 401", rec.Code)

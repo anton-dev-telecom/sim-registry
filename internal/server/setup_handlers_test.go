@@ -451,7 +451,7 @@ func TestSetupModeRouteIsolation(t *testing.T) {
 		assertSecurityHeaders(t, rec.Header())
 	})
 
-	t.Run("other API metrics openapi healthz and trailing slash unavailable", func(t *testing.T) {
+	t.Run("other API metrics healthz and trailing slash unavailable", func(t *testing.T) {
 		notFound := []struct{ method, path string }{
 			{http.MethodGet, "/api/me"},
 			{http.MethodGet, "/api/login"},
@@ -467,8 +467,6 @@ func TestSetupModeRouteIsolation(t *testing.T) {
 			{http.MethodPost, "/api/setup/"},
 			{http.MethodGet, "/metrics"},
 			{http.MethodPost, "/metrics"},
-			{http.MethodGet, "/openapi.yaml"},
-			{http.MethodPost, "/openapi.yaml"},
 			{http.MethodGet, "/healthz"},
 			{http.MethodGet, "/app.js/"},
 		}
@@ -576,8 +574,8 @@ func TestSetupModeSwitchToNormal(t *testing.T) {
 	}
 
 	// Обычные маршруты снова доступны по правилам обычного Handler.
-	if rec := doSetupRequest(switcher, setupHTTPRequest(http.MethodGet, "/openapi.yaml", "", nil)); rec.Code != http.StatusOK || rec.Body.String() != "openapi: 3.0.0\n" {
-		t.Errorf("after switch GET /openapi.yaml: status=%d body=%q", rec.Code, rec.Body.String())
+	if rec := doSetupRequest(switcher, setupHTTPRequest(http.MethodGet, "/openapi.yaml", "", nil)); rec.Code != http.StatusNotFound {
+		t.Errorf("after switch GET /openapi.yaml: status=%d, want 404", rec.Code)
 	}
 	if rec := doSetupRequest(switcher, setupHTTPRequest(http.MethodGet, "/api/login", "", nil)); rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "POST" {
 		t.Errorf("after switch GET /api/login: status=%d allow=%q, want 405 POST", rec.Code, rec.Header().Get("Allow"))

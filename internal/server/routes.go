@@ -87,7 +87,7 @@ func apiRoutesWithServices(authSvc AuthService, cardsSvc CardsService, importsSv
 }
 
 // newMux собирает http.ServeMux с шаблонами "МЕТОД /путь" для /healthz,
-// /metrics, /openapi.yaml, всех маршрутов /api/ и статических файлов ui/dist.
+// /metrics, всех маршрутов /api/ и статических файлов ui/dist.
 // Шаблоны регистрируются без завершающего слэша (кроме корня "GET /{$}"),
 // поэтому ServeMux не перенаправляет неизвестные пути на поддеревья, сохраняет
 // 404 для путей с завершающим слэшем и возвращает 405 при неверном методе.
@@ -95,7 +95,6 @@ func newMux(assets fs.FS, routes []apiRoute) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /metrics", metrics)
-	mux.Handle("GET /openapi.yaml", openAPI(assets))
 	for _, route := range routes {
 		h := routeHandler(route)
 		if route.auth {

@@ -15,10 +15,9 @@ import (
 	"github.com/anton-dev-telecom/sim-registry/internal/httpapi"
 )
 
-// testAssets возвращает тестовую файловую систему с OpenAPI и файлами UI.
+// testAssets возвращает тестовую файловую систему с файлами UI.
 func testAssets() fstest.MapFS {
 	return fstest.MapFS{
-		"docs/openapi.yaml":    {Data: []byte("openapi: 3.0.0\n")},
 		"ui/dist/index.html":   {Data: []byte("<html>ok</html>")},
 		"ui/dist/app.js":       {Data: []byte("console.log('ok')")},
 		"ui/dist/favicon.ico":  {Data: []byte("icon")},
@@ -42,22 +41,6 @@ func assertSecurityHeaders(t *testing.T, h http.Header) {
 			t.Errorf("%s = %q, want %q", k, got, v)
 		}
 	}
-}
-
-// TestOpenAPI проверяет статус, Content-Type, тело и заголовки безопасности /openapi.yaml.
-func TestOpenAPI(t *testing.T) {
-	rec := httptest.NewRecorder()
-	Handler(testAssets()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.yaml", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/yaml" {
-		t.Fatalf("Content-Type = %q", ct)
-	}
-	if !strings.Contains(rec.Body.String(), "openapi:") {
-		t.Fatalf("body = %q", rec.Body.String())
-	}
-	assertSecurityHeaders(t, rec.Header())
 }
 
 // TestStaticFilesAndHeaders проверяет раздачу index.html и статических файлов,
@@ -215,6 +198,8 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 		{http.MethodPost, "/api/setup/"},
 		{http.MethodPost, "/healthz/"},
 		{http.MethodGet, "/healthz/"},
+		{http.MethodGet, "/openapi.yaml"},
+		{http.MethodPost, "/openapi.yaml"},
 		{http.MethodGet, "/openapi.yaml/"},
 	}
 	for _, tc := range notFound {
@@ -234,7 +219,6 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 	}{
 		{http.MethodPost, "/healthz", "GET, HEAD"},
 		{http.MethodPost, "/metrics", "GET, HEAD"},
-		{http.MethodPost, "/openapi.yaml", "GET, HEAD"},
 		{http.MethodPost, "/", "GET, HEAD"},
 		{http.MethodPost, "/app.js", "GET, HEAD"},
 		{http.MethodGet, "/api/login", "POST"},
