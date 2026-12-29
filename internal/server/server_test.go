@@ -21,6 +21,7 @@ func testAssets() fstest.MapFS {
 		"docs/openapi.yaml":    {Data: []byte("openapi: 3.0.0\n")},
 		"ui/dist/index.html":   {Data: []byte("<html>ok</html>")},
 		"ui/dist/app.js":       {Data: []byte("console.log('ok')")},
+		"ui/dist/favicon.ico":  {Data: []byte("icon")},
 		"ui/dist/sub/data.txt": {Data: []byte("nested")},
 	}
 }
@@ -82,6 +83,18 @@ func TestStaticFilesAndHeaders(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app.js", nil))
 		if rec.Code != http.StatusOK || rec.Body.String() != "console.log('ok')" {
 			t.Fatalf("app.js: status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		assertSecurityHeaders(t, rec.Header())
+	})
+
+	t.Run("favicon", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/favicon.ico", nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != "icon" {
+			t.Fatalf("favicon.ico: status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/") {
+			t.Fatalf("favicon.ico Content-Type = %q", ct)
 		}
 		assertSecurityHeaders(t, rec.Header())
 	})
