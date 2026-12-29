@@ -67,7 +67,11 @@ export function AdminPage() {
             </button>
           ))}
           <span className="grow" />
-          <button onClick={() => R(rev + 1)}>
+          <button
+            title="Обновить"
+            aria-label="Обновить"
+            onClick={() => R(rev + 1)}
+          >
             <RefreshCw />
           </button>
         </div>
