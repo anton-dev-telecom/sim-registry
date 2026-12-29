@@ -115,7 +115,7 @@ func (c setupStubConnector) Connect(context.Context) (driver.Conn, error) {
 	return &setupStubConn{state: c.state}, nil
 }
 
-func (c setupStubConnector) Driver() driver.Driver { return setupStubDriver{state: c.state} }
+func (c setupStubConnector) Driver() driver.Driver { return setupStubDriver(c) }
 
 // setupStubDriver — минимальный driver.Driver для setupStubConnector.
 type setupStubDriver struct{ state *setupStubState }

@@ -164,8 +164,8 @@ func TestInitialSetupConcurrent(t *testing.T) {
 	var succeeded, conflicted int
 	for range 2 {
 		err := <-errs
-		switch {
-		case err == nil:
+		switch err {
+		case nil:
 			succeeded++
 		default:
 			var p core.Problem

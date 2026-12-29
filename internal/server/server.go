@@ -95,7 +95,7 @@ func selectRootHandler(ctx context.Context, assets fs.FS, svc SetupService, acti
 		return nil, err
 	}
 	if !exists {
-		return nil, errors.New("Нет активного администратора")
+		return nil, errors.New("Нет активного администратора") //nolint:staticcheck // ST1005: user-facing Russian message
 	}
 	return Handler(assets), nil
 }
