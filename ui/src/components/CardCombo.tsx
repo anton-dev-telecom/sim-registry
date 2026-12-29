@@ -22,19 +22,26 @@ export function CardCombo({
   disabled?: boolean;
   cat?: D | null;
 }) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
+  const archive = can("archive");
   if (j === 10 || sets.includes(j)) {
     const items: D[] = cat?.[j] || [];
     const options =
       j === 10
-        ? [...states]
+        ? archive
+          ? [...states]
+          : states.filter((s) => s !== "Архив")
         : j === 11 && user.Dept
           ? [user.Dept]
           : ["", ...items.map((a) => a.name)];
     if (value && !options.includes(value)) options.push(value);
     return (
       <select
-        disabled={disabled || (j === 11 && !!user.Dept)}
+        disabled={
+          disabled ||
+          (j === 11 && !!user.Dept) ||
+          (j === 10 && !archive && value === "Архив")
+        }
         value={value}
         onChange={(e) => set(e.target.value)}
       >
