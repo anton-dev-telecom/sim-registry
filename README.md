@@ -32,6 +32,8 @@
 | База данных | PostgreSQL 14+ с расширением `pg_trgm` |
 | Клиент | Современный браузер |
 | Сборка из исходников | Go 1.27.5, Node.js с npm |
+| Сборка пакета `.deb` (`make deb` и `make publish`) | `dpkg-deb` (пакет `dpkg` или `dpkg-dev`) и утилита `xz` |
+| Сервер для пакета `.deb` | Debian 10+ или Astra Linux SE 1.75, `apt`/`dpkg`, systemd для службы |
 
 Приложению `pg_dump` не нужен. Программа не запускает утилиты копирования и не
 хранит файлы резервных копий. Копии базы создаёт администратор PostgreSQL на
@@ -40,6 +42,60 @@
 Поддержка PostgreSQL 14 завершена 12 ноября 2026 года. Для новой эксплуатации
 согласуйте с администратором БД поддерживаемую версию и проверьте её на копии
 базы.
+
+## Установка из пакета .deb
+
+Это основной способ установки на сервер. Пакет рассчитан на системы на базе
+Debian 10 или новее, включая Astra Linux SE 1.75 (архитектура `amd64`).
+Пакет собирается в формате `xz` и ставится локальным файлом через
+`apt install ./...`. Репозитория и подписи пакета нет. Зависимости пакета —
+только `adduser` и `init-system-helpers`.
+
+Соберите пакет в корне репозитория:
+
+```sh
+make deb                  # build/sim-register_0.1.0-1_amd64.deb
+make deb DEB_REVISION=2   # build/sim-register_0.1.0-2_amd64.deb
+make publish              # пакет .deb и комплект Linux/ в build/publish/
+```
+
+Краткий порядок установки на сервере. Полное описание приведено в разделе
+[«Установка из пакета .deb»](docs/Install.md#установка-из-пакета-deb):
+
+1. Попросите администратора PostgreSQL выполнить `Create.sql` на сервере БД.
+   Скрипт есть в исходниках (`deploy/Create.sql`), в пакете
+   (`/usr/share/sim-register/Create.sql` после установки) и внутри `.deb`.
+   Клиентские утилиты PostgreSQL нужны на сервере БД, а не на сервере
+   приложения. Пакет не зависит от `postgresql-client`.
+2. Если раньше использовалась ручная установка, удалите файл
+   `/etc/systemd/system/sim-register.service` до установки пакета. Иначе этот
+   unit перекроет unit пакета из `/lib/systemd/system/`.
+3. Установите пакет от имени root:
+
+   ```sh
+   apt install ./sim-register_0.1.0-1_amd64.deb
+   ```
+
+4. Заполните `/etc/sim-register/sim.conf` настройками PostgreSQL. Проверьте
+   права `0640` и владельца `root:simreg`. Пакет создаёт пользователя `simreg`
+   и права сам, но при первой установке службу не запускает.
+5. Включите и запустите службу. Проверьте версию:
+
+   ```sh
+   systemctl enable --now sim-register
+   sim-register version
+   ```
+
+6. Откройте <http://127.0.0.1:38764/> (или заданный `LISTEN`/`PUBLIC_URL`).
+   Создайте первого администратора на странице «Первичная настройка». Затем
+   войдите и сверьте версию в разделе «Система» на странице «Состояние
+   системы» (поле «Версия приложения»).
+
+Перед обновлением пакета делайте резервную копию БД средствами администратора
+PostgreSQL на сервере БД. При обновлении изменённый `sim.conf` (conffile)
+сохраняется, а активная служба перезапускается пакетом. Команда
+`apt remove sim-register` оставляет `sim.conf`, а `apt purge sim-register`
+удаляет его. Пользователь `simreg` и база в PostgreSQL при этом не удаляются.
 
 ## Быстрый старт из исходников
 
@@ -61,9 +117,10 @@ cp deploy/sim.conf.example build/sim.conf
 При запуске без `SIM_CONFIG` сервер читает `sim.conf` рядом с бинарником. Для
 `./build/sim-register` это `build/sim.conf`. Если локального файла нет,
 читается `/etc/sim-register/sim.conf`. Непустой `SIM_CONFIG` задаёт единственный
-файл для чтения. Ручная установка службы systemd использует
-`/usr/bin/sim-register` и `/etc/sim-register/sim.conf` (см.
-[установку](docs/Install.md#linux-с-systemd)).
+файл для чтения. Системная установка ставит `/usr/bin/sim-register` и
+`/etc/sim-register/sim.conf` из пакета `.deb` (см. [выше](#установка-из-пакета-deb)).
+Если пакет установить нельзя, используйте
+[ручную установку службы systemd](docs/Install.md#ручная-установка-systemd-фолбэк).
 
 Сервер применит встроенные миграции при старте. По умолчанию он доступен
 только локально по адресу <http://127.0.0.1:38764/>. Откройте этот адрес в
@@ -87,14 +144,19 @@ make test          # Go-тесты
 make lint          # ESLint, go vet, sqlfluff, yamllint, markdownlint
 make yaml-lint     # yamllint
 make md-lint       # markdownlint
-make build         # интерфейс + сервер Linux
-make publish       # комплект для Linux в build/publish/
+make build         # интерфейс + сервер в build/sim-register (dpkg-deb не нужен)
+make deb           # пакет build/sim-register_<версия>-<редакция>_amd64.deb
+make publish       # пакет .deb и ручной комплект Linux/ в build/publish/
 make clean         # удалить сборки
 ```
 
-Цели `make` (`build`, `publish`) читают версию из `version.txt`
-и встраивают её в бинарник через `-ldflags -X`. Без `make` (через `go build`)
-версия равна `dev`.
+Цели `make` (`build`, `deb`, `publish`) читают версию из `version.txt`
+и встраивают её в бинарник через `-ldflags -X`. Версия файла `.deb` имеет вид
+`<версия>-<редакция>`, где редакция задаётся `DEB_REVISION` (по умолчанию `1`).
+Без `make` (через `go build`) версия равна `dev`. Цели `deb` и `publish`
+требуют наличия `dpkg-deb` и `xz` в `PATH` (пакеты `dpkg`/`dpkg-dev` и
+`xz-utils`). Цель `publish` зависит от `deb` и поэтому включает собранный
+файл `.deb` в `build/publish/` вместе с ручным комплектом `Linux/`.
 
 После изменений в `ui/` обязательно пересоберите интерфейс: `ui/dist`
 встраивается в бинарник при сборке.
@@ -123,6 +185,7 @@ make clean         # удалить сборки
 | `ui/` | Исходники и сборка веб-интерфейса |
 | `migrations/` | SQL-миграции Goose |
 | `deploy/` | Шаблоны `sim.conf`, `Create.sql` и systemd, шаблон импорта `Template.xlsx` |
+| `deploy/deb/` | Шаблон `control`, `conffiles`, `copyright`, `changelog` и maintainer-скрипты пакета `.deb` |
 | `docs/` | Документация, OpenAPI и примеры мониторинга |
 | `licenses/` | Лицензии сторонних компонентов и их индекс |
 
@@ -132,7 +195,9 @@ make clean         # удалить сборки
 [Apache License 2.0](LICENSE). Copyright 2026 Anton Zavedeev, Sergei Mukhin.
 Лицензии сторонних компонентов находятся в каталоге
 [`licenses/`](licenses/README.md). Команда `make publish` включает `LICENSE`,
-`NOTICE` и каталог `licenses/` в комплект поставки.
+`NOTICE` и каталог `licenses/` в комплект поставки `build/publish/`. Внутри
+пакета `.deb` в `/usr/share/doc/sim-register/` лежат `copyright` (текст
+Apache-2.0 с указанием авторов), `LICENSE` и `NOTICE`.
 
 ## Версионирование и выпуск
 
@@ -145,8 +210,8 @@ make clean         # удалить сборки
 
 ```sh
 ./build/sim-register version   # после сборки через make build
-./sim-register version         # из каталога дистрибутива Linux
-sim-register version           # после установки в /usr/bin
+./sim-register version         # из каталога build/publish/Linux
+sim-register version           # после установки пакета .deb или в /usr/bin
 ```
 
 Команда печатает `SIM Register <версия>` и работает без `sim.conf` и PostgreSQL.
@@ -226,8 +291,8 @@ GitHub Release и значение `0.1.0` в `.release-please-manifest.json`. �
 
 - [Руководство пользователя](docs/Guide.md) — работа с реестром, импортом и
   справочниками.
-- [Установка и эксплуатация](docs/Install.md) — установка, настройка сети,
-  обслуживание БД и мониторинг.
+- [Установка и эксплуатация](docs/Install.md) — установка из `.deb` (основной
+  способ) и ручной systemd-фолбэк, обновление, сеть, резервное копирование БД.
 - [Архитектура и безопасность](docs/Architecture.md) — устройство данных,
   границы доступа и ограничения.
 - [OpenAPI](docs/openapi.yaml) — описание API; также доступно с работающего
