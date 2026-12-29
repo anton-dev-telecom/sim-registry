@@ -1,0 +1,12 @@
+Package: sim-register
+Version: @DEB_VERSION@
+Architecture: amd64
+Maintainer: Sergei Mukhin <sergei_mukhin@outlook.com>
+Section: admin
+Priority: optional
+Depends: adduser, init-system-helpers
+Installed-Size: @INSTALLED_SIZE@
+Description: SIM card network registry server
+ SIM Register is a web-based network SIM card registry backed by PostgreSQL.
+ It serves a browser interface and HTTP API from a single binary with embedded
+ migrations. PostgreSQL server is not included and must be provided separately.

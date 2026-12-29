@@ -1,0 +1,5 @@
+sim-register (@DEB_VERSION@) stable; urgency=medium
+
+  * Package build.
+
+ -- Sergei Mukhin <sergei_mukhin@outlook.com>  Tue, 29 Dec 2026 00:00:00 +0000

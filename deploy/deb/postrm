@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+# Keep the simreg user and group on purge so system UIDs stay stable.
+# dpkg removes /etc/sim-register/sim.conf on purge as a conffile.
+
+exit 0

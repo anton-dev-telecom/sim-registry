@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+
+if [ "${1:-}" = "configure" ]; then
+    if ! getent group simreg >/dev/null 2>&1; then
+        addgroup --system --quiet simreg
+    fi
+    if ! getent passwd simreg >/dev/null 2>&1; then
+        adduser --system --quiet --ingroup simreg --home /nonexistent \
+            --no-create-home --shell /usr/sbin/nologin simreg
+    fi
+
+    if [ -e /etc/sim-register/sim.conf ]; then
+        chown root:simreg /etc/sim-register/sim.conf
+        chmod 0640 /etc/sim-register/sim.conf
+    fi
+
+    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if [ -n "${2:-}" ] && systemctl is-active --quiet sim-register.service; then
+            systemctl try-restart sim-register.service
+        fi
+    fi
+fi
+
+exit 0
