@@ -20,7 +20,8 @@ import (
 var assets embed.FS
 
 // loadConfig changes the working directory to the executable's directory and
-// loads settings from sim.conf (or SIM_CONFIG) into the process environment.
+// loads settings into the process environment (SIM_CONFIG, else sim.conf next
+// to the executable, else /etc/sim-register/sim.conf when local is missing).
 // It terminates via core.Check or core.Fail if the directory or config is invalid.
 func loadConfig() {
 	if len(os.Args) > 0 {

@@ -6,8 +6,8 @@ Wants=network-online.target
 [Service]
 User=simreg
 Group=simreg
-Environment=SIM_CONFIG=/etc/sim-register.conf
-ExecStart=/opt/sim-register/sim-register
+Environment=SIM_CONFIG=/etc/sim-register/sim.conf
+ExecStart=/usr/bin/sim-register
 UMask=0077
 Restart=on-failure
 RestartSec=8
