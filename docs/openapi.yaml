@@ -1,11 +1,11 @@
----
 openapi: 3.0.3
 info:
   title: Реестр SIM
   version: 0.1.0
-  description: Каждый запрос изменения и POST-запрос требует X-Registry со
-    значением sim. Сеанс передаётся через cookie sim_session. Доступ зависит от
-    роли и подразделения.
+  description: >-
+    Каждый запрос изменения и POST-запрос требует X-Registry со значением sim.
+    Сеанс передаётся через cookie sim_session. Доступ зависит от роли и
+    подразделения.
 security:
   - session: []
 paths:
@@ -19,7 +19,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -55,8 +55,9 @@ paths:
   /api/setup:
     get:
       summary: Статус первичной настройки
-      description: Публичный маршрут без сеанса. В обычном режиме всегда
-        возвращает {"required":false}. В режиме первичной настройки возвращает
+      description: >-
+        Публичный маршрут без сеанса. В обычном режиме всегда возвращает
+        {"required":false}. В режиме первичной настройки возвращает
         {"required":true,"password_min":N} либо {"required":false}, если
         настройка уже не требуется.
       parameters: []
@@ -88,8 +89,7 @@ paths:
                         description: Требуется создание первого администратора
                       password_min:
                         type: integer
-                        description: Минимальная длина пароля (PASS_MIN, по
-                          умолчанию 12)
+                        description: Минимальная длина пароля (PASS_MIN, по умолчанию 12)
         default:
           description: Ошибка БД или внутренняя ошибка
           content:
@@ -99,8 +99,9 @@ paths:
       security: []
     post:
       summary: Создание первого администратора
-      description: Доступен только в режиме первичной настройки и не требует
-        сеанса. Создаёт первого администратора с произвольным логином (роль
+      description: >-
+        Доступен только в режиме первичной настройки и не требует сеанса.
+        Создаёт первого администратора с произвольным логином (роль
         Администратор). Логин очищается от пробелов по краям, приводится к
         нижнему регистру и должен иметь длину от 1 до 120 символов. Пароль
         должен быть от PASS_MIN символов (по умолчанию 12) до 256 байт. После
@@ -113,7 +114,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Администратор создан, возвращает {"success":true}
@@ -207,7 +208,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -244,7 +245,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -281,7 +282,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -358,7 +359,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -395,7 +396,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -426,7 +427,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -455,7 +456,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -506,7 +507,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -561,7 +562,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -595,7 +596,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -622,7 +623,8 @@ paths:
                   type: string
   /api/preview:
     post:
-      summary: Первый вызов stage=headers. Второй с mapping в виде JSON-массива
+      summary: >-
+        Первый вызов stage=headers. Второй с mapping в виде JSON-массива
         индексов, -1 означает пропуск.
       parameters:
         - in: header
@@ -631,7 +633,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -696,10 +698,10 @@ paths:
   /api/apply:
     post:
       summary: Подтвердить загрузку
-      description: Применяет проверенный предпросмотр одной транзакцией без
-        автоматической резервной копии. Требует право import. После успеха
-        удаляет предпросмотр. Повторное применение того же предпросмотра
-        невозможно.
+      description: >-
+        Применяет проверенный предпросмотр одной транзакцией без автоматической
+        резервной копии. Требует право import. После успеха удаляет
+        предпросмотр. Повторное применение того же предпросмотра невозможно.
       parameters:
         - in: header
           name: X-Registry
@@ -707,7 +709,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -733,9 +735,10 @@ paths:
   /api/undo:
     post:
       summary: Откатить загрузку
-      description: Откатывает загрузку целиком. Требует пустое подразделение
-        (полный охват) и права import, edit, archive, icc. Возвращает ошибку,
-        если записи менялись после импорта или загрузка уже отменена.
+      description: >-
+        Откатывает загрузку целиком. Требует пустое подразделение (полный охват)
+        и права import, edit, archive, icc. Возвращает ошибку, если записи
+        менялись после импорта или загрузка уже отменена.
       parameters:
         - in: header
           name: X-Registry
@@ -743,7 +746,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -839,7 +842,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -863,8 +866,9 @@ paths:
                 existing:
                   type: boolean
                   default: false
-                  description: При изменении укажите true. По умолчанию
-                    создаётся новая запись.
+                  description: >-
+                    При изменении укажите true. По умолчанию создаётся новая
+                    запись.
                 login:
                   type: string
                 password:
@@ -889,7 +893,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -913,14 +917,14 @@ paths:
                 existing:
                   type: boolean
                   default: false
-                  description: При изменении укажите true. По умолчанию
-                    создаётся новая запись.
+                  description: >-
+                    При изменении укажите true. По умолчанию создаётся новая
+                    запись.
                 name:
                   type: string
                 rights:
                   type: array
-                  description: Список прав роли. Роль Администратор изменить
-                    нельзя.
+                  description: Список прав роли. Роль Администратор изменить нельзя.
                   items:
                     type: string
                     enum:
@@ -942,7 +946,7 @@ paths:
           schema:
             type: string
             enum:
-              - 'sim'
+              - sim
       responses:
         '200':
           description: Успешно
@@ -968,9 +972,10 @@ paths:
   /api/system:
     get:
       summary: Состояние системы
-      description: Доступен только администратору. Требует право "*" и пустое
-        подразделение учётной записи. Возвращает версию приложения, версию
-        PostgreSQL и показатели работы процесса. Иначе возвращает 403.
+      description: >-
+        Доступен только администратору. Требует право "*" и пустое подразделение
+        учётной записи. Возвращает версию приложения, версию PostgreSQL и
+        показатели работы процесса. Иначе возвращает 403.
       parameters: []
       responses:
         '200':
@@ -1067,9 +1072,10 @@ components:
             type: string
           minItems: 13
           maxItems: 13
-          description: Назначение, номер (10 цифр), ICC, IPv4, оператор, тариф,
-            место, документооборот, примечание, ПЭУ, статус, подразделение,
-            устройство. Нумерация с 0.
+          description: >-
+            Назначение, номер (10 цифр), ICC, IPv4, оператор, тариф, место,
+            документооборот, примечание, ПЭУ, статус, подразделение, устройство.
+            Нумерация с 0.
     Filter:
       type: object
       properties:
